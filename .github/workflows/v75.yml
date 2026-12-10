@@ -1,0 +1,55 @@
+name: V75
+
+on:
+  schedule:
+    - cron: "30 7 * * 6"    # lör 08:30 svensk vintertid: första förslag
+    - cron: "15 12 * * 6"   # lör 13:15: uppdaterat med senaste odds och spelprocent
+    - cron: "0 20 * * 6"    # lör 21:00: rätta mot facit
+    - cron: "0 3 * * 1"     # mån 04:00: fyll på historiken med veckans lopp
+  workflow_dispatch:
+    inputs:
+      kommando:
+        description: "Kommando (t.ex. 'analys', 'historik --veckor 52', 'utvardera', 'backtest')"
+        required: true
+        default: "analys"
+
+jobs:
+  kor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      TZ: Europe/Stockholm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Kör
+        env:
+          SCHEMA_TID: ${{ github.event.schedule }}
+          MANUELLT: ${{ github.event.inputs.kommando }}
+        run: |
+          case "$SCHEMA_TID" in
+            "0 20 * * 6") CMD="utvardera" ;;
+            "0 3 * * 1")  CMD="historik --veckor 1" ;;
+            "")           CMD="$MANUELLT" ;;
+            *)            CMD="analys" ;;
+          esac
+          # bara tillåtna kommandon
+          case "$CMD" in
+            analys*|historik*|utvardera*) [[ "$CMD" == *--supabase* ]] || CMD="$CMD --supabase" ;;
+            backtest*|demo*) ;;
+            *) echo "Okänt kommando: $CMD"; exit 1 ;;
+          esac
+          echo "Kör: python v75.py $CMD"
+          read -ra ARGS <<< "$CMD"
+          python v75.py "${ARGS[@]}"
+      - name: Spara rapporten som fil
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v75-rapport
+          path: ut/
+          if-no-files-found: ignore
