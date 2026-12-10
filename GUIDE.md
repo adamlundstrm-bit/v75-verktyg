@@ -1,0 +1,132 @@
+# V75-verktyget – guide
+
+Verktyget hämtar veckans V75 från ATG, väder för banan och historik från tidigare lopp. Det analyserar varje häst och bygger det system som ger bäst kombination av vinstchans och värde för den insats du väljer (standard **100 kr** = högst 166 rader à 60 öre). Resultatet sparas i Supabase och visas på en mobilsida.
+
+Inga extra paket behövs, bara Python 3.10 eller nyare.
+
+---
+
+## Steg 1 – Prova på din dator (10 min)
+
+```bash
+cd v75
+python v75.py demo                     # påhittad data, kollar att allt fungerar
+python v75.py historik --veckor 52     # hämtar ett års avgjorda lopp (tar 10–20 min första gången)
+python v75.py backtest                 # hur hade modellen gått historiskt?
+python v75.py analys                   # veckans förslag
+```
+
+Öppna `ut/senaste.html` i webbläsaren för att se rapporten.
+
+**Insats och nivå väljer du direkt i rapporten** med rullistan (10–500 kr) och knapparna Säker / Standard / Hög risk. Systemet räknas om direkt, även i mobilen. Nivån som analysen rekommenderar den här veckan är märkt med ★.
+
+| Nivå | Vad den gör |
+|---|---|
+| Säker | Maximal chans till 7 rätt, följer favoriterna |
+| Standard | Lite dragning mot underspelade hästar. Tar alltid med skrällhästen i lopp märkta SKRÄLLCHANS |
+| Hög risk | Jagar värde: hästar som folket missar ger högre utdelning när det sitter |
+
+Märkningar per lopp:
+- **SKRÄLLCHANS** – analysen och historiken från liknande lopp ser stor chans att en lågt spelad häst (under 10 % av spelet) vinner. Hästen med bäst värde märks SKRÄLL och tas med (på Standard och Hög risk).
+- **SPELA SÄKERT** – låg skrällchans och en tydlig favorit. Bra spikläge.
+
+I terminalen:
+
+| Kommando | Vad det gör |
+|---|---|
+| `analys` | Veckans förslag på den nivå analysen rekommenderar, 100 kr |
+| `analys --niva hog --insats 200` | Annan nivå/insats i terminalen (rapporten har ändå alla val) |
+| `analys --snabb` | Hoppar över hästarnas tidigare starter (går på några sekunder) |
+| `analys --spel-id V75_2026-12-12_X_Y` | En specifik omgång |
+| `utvardera` | Rättar senaste förslaget mot facit och lägger loppen i historiken |
+| `backtest --niva standard --insats 100` | Testar nivån mot historiska omgångar |
+
+---
+
+## Steg 2 – Skapa Supabase-databasen (5 min)
+
+1. Gå till supabase.com → **New project**. Välj region **Stockholm (eu-north-1)** om den finns, annars Frankfurt.
+2. Öppna **SQL Editor** → **New query**, klistra in hela `supabase/schema.sql` och tryck **Run**. Då skapas:
+   - `v75_forslag` – veckans förslag, rapporten och utfallet
+   - `hist_lopp` och `hist_starter` – historiska lopp och hästar
+   - vyn `v75_traffsakerhet` – hur ofta systemen träffat
+3. Gå till **Project Settings → API** (heter "API Keys" i nyare versioner) och kopiera:
+   - **Project URL**, t.ex. `https://abcd1234.supabase.co`
+   - **secret**-nyckeln (heter `service_role` i äldre projekt). Den används av skriptet och ska **aldrig** ligga i en webbsida.
+   - **publishable**-nyckeln (heter `anon` i äldre projekt). Den används av mobilsidan och får bara läsa.
+
+## Steg 3 – Fyll databasen med historik
+
+Från din dator (Mac/Linux):
+
+```bash
+export SUPABASE_URL="https://abcd1234.supabase.co"
+export SUPABASE_SERVICE_KEY="din-secret-nyckel"
+python v75.py synk upp            # skickar historiken du hämtade i steg 1
+python v75.py analys --supabase   # sparar veckans förslag
+```
+
+På Windows (PowerShell): `$env:SUPABASE_URL="..."` och `$env:SUPABASE_SERVICE_KEY="..."`.
+
+Kontrollera i Supabase under **Table Editor** att `hist_lopp` och `v75_forslag` har fått rader.
+
+## Steg 4 – Låt det köra automatiskt (GitHub Actions, gratis)
+
+1. Skapa ett **privat** repo på GitHub och ladda upp hela mappen. `cache/`, `data/` och `ut/` ignoreras automatiskt.
+2. Gå till repo → **Settings → Secrets and variables → Actions → New repository secret** och lägg in:
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_KEY`
+3. Gå till **Actions** → aktivera workflows → **V75 → Run workflow** med kommandot `analys` som test.
+
+Schemat (i `.github/workflows/v75.yml`):
+
+| När | Vad |
+|---|---|
+| Lördag 08:30 | Första förslaget |
+| Lördag 13:15 | Uppdaterat med senaste odds och spelprocent (lämna in efter detta) |
+| Lördag 21:00 | Rättar mot facit |
+| Måndag 04:00 | Fyller på historiken |
+
+Tiderna gäller svensk vintertid. GitHub kör i UTC, så på sommartid blir allt en timme senare. Justera vid behov.
+
+> **Om ATG nekar GitHub (fel 403):** ATG kan blockera anrop från utländska servrar. Kör då samma kommandon från din egen dator i stället, med Schemaläggaren i Windows eller `cron` på Mac/Linux. Allt annat fungerar likadant, eftersom resultatet ändå hamnar i Supabase.
+
+## Steg 5 – Mobilsidan
+
+1. Öppna `viewer/index.html` och fyll i `SUPABASE_URL` och den **publishable/anon**-nyckeln högst upp.
+2. Lägg ut filen gratis, till exempel på netlify.com/drop (dra in mappen `viewer`) eller Cloudflare Pages. Du får en länk som du kan spara på hemskärmen i mobilen.
+
+Sidan visar senaste förslaget och en lista över tidigare veckor med antal rätt.
+
+---
+
+## Så räknar verktyget
+
+1. **Marknaden:** vinnaroddsen (eller V75-procenten tidigt i veckan) ger en grundchans per häst.
+2. **Historik i liknande lopp:** verktyget letar upp lopp med *samma bana, startmetod, distans och liknande temperatur* (och breddar urvalet om det finns för få). Där kollar det hur ofta favoriter respektive skrällar vunnit, och hur varje spår och tillägg har gått. Grundchansen justeras efter det.
+3. **Egen analys:** form (senaste 5 starterna, galopper), bästa km-tid med samma startmetod, vinstprocent i år och i fjol, kusk, tränare, spår, tillägg, skor och vagn, samt prispengar. Vid tung bana eller kyla väger tider mindre och form/klass mer. Den egna analysen får som mest flytta chansen ungefär 2,5 gånger, så att dålig data inte ger galna val.
+4. **System:** räknar igenom alla kombinationer av antal hästar per avdelning och väljer den bästa inom insatsen. På Säker är det störst chans till 7 rätt; på Standard och Hög risk vägs även värdet in (modellens chans jämfört med folkets spel), och skrällopp garderas med skrällhästen.
+5. **Motivering:** varje häst får en kort förklaring i rapporten ("Senaste 5: 1-1-2-0-1", "Spår 1: 14 % segrar historiskt (n=210)", "Barfota runt om").
+
+**Värdekvot** = systemets chans enligt modellen delat med chansen enligt folkets spel. Över 1 betyder att du har hästar som folket underskattar, vilket ger bättre utdelning när det sitter.
+
+Vikterna finns i `v75verktyg/config.py`. Kör `backtest` efter en ändring för att se om det blev bättre.
+
+---
+
+## Felsökning
+
+| Problem | Lösning |
+|---|---|
+| `Hittade ingen V75-omgång` | Startlistan släpps oftast tisdag–onsdag. Prova `--datum` eller `--spel-id`. |
+| `ATG nekade anropet (403)` | Kör från en svensk anslutning (se steg 4). |
+| Konstiga eller tomma värden i rapporten | ATG kan ha ändrat sitt dataformat. Rådata sparas i `cache/`. Skicka filen till Claude så kan tolkningen justeras. |
+| `Supabase 401/403` | Fel nyckel. Skriptet ska ha **secret/service_role**, mobilsidan **publishable/anon**. |
+| `Supabase 404 på v75_forslag` | `schema.sql` har inte körts. |
+| `Supabase 403 ... permission denied` (42501) | Kör GRANT-raderna längst ner i `schema.sql` i SQL Editor. |
+| Testa att inget gått sönder | `python -m unittest discover tests` |
+
+## Viktigt
+
+- Verktyget **lägger aldrig spel**. Det tar bara fram ett förslag som du själv lämnar in på ATG. ATG förbjuder automatiskt spel ("robotspel").
+- Det här är statistik, ingen garanti. På lång sikt behåller spelbolaget en del av insatserna. Sätt en gräns och håll dig till den. Stöd finns på stodlinjen.se.

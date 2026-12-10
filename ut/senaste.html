@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V75 2026-12-12 – förslag</title><style>
+:root{--bg:#f6f5f2;--kort:#fff;--text:#1d1d1f;--svag:#6b6b70;--linje:#e4e2dc;--acc:#1f6f4a;--acc2:#e8f3ec;--varn:#b4541a;--varn2:#fbeee4}
+@media (prefers-color-scheme:dark){:root{--bg:#121214;--kort:#1c1c1f;--text:#ececef;--svag:#9a9aa2;--linje:#2c2c31;--acc:#5cc28f;--acc2:#1d2e25;--varn:#f0a070;--varn2:#3a2519}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px 14px 40px}
+h1{font-size:22px;margin:4px 0 2px}h2{font-size:17px;margin:0}.svag{color:var(--svag);font-size:13px}
+.kort{background:var(--kort);border:1px solid var(--linje);border-radius:14px;padding:14px;margin:12px 0}
+.kontroller{display:grid;gap:10px}
+label.rubrik{font-size:12px;color:var(--svag);font-weight:600;display:block;margin-bottom:4px}
+select{width:100%;font:600 16px inherit;padding:10px;border-radius:10px;border:1px solid var(--linje);background:var(--bg);color:var(--text)}
+.nivaer{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.nivaer button{font:600 14px inherit;padding:10px 4px;border-radius:10px;border:1px solid var(--linje);background:var(--bg);color:var(--text);cursor:pointer;position:relative}
+.nivaer button.aktiv{background:var(--acc);border-color:var(--acc);color:var(--kort)}
+.nivaer button .rek{display:block;font-size:10px;font-weight:500;opacity:.85}
+.sys{font:600 18px/1.5 ui-monospace,Menlo,monospace;word-break:break-word;margin-top:12px}
+.siffror{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.siffror div{background:var(--acc2);border-radius:10px;padding:8px;text-align:center}.siffror b{display:block;font-size:17px}
+.rektext{margin-top:10px;font-size:13px;padding:8px 10px;border-radius:10px;background:var(--acc2)}
+.avdhuvud{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.val{font:700 16px ui-monospace,Menlo,monospace;color:var(--acc)}
+.signal{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;padding:2px 8px;border-radius:999px;margin-left:6px;vertical-align:middle}
+.signal.skrall{background:var(--varn2);color:var(--varn);border:1px solid var(--varn)}
+.signal.sakert{background:var(--acc2);color:var(--acc);border:1px solid var(--acc)}
+.sigtext{font-size:13px;margin-top:6px}.sigtext.skrall{color:var(--varn)}.sigtext.sakert{color:var(--acc)}
+ul.info{margin:8px 0 4px;padding-left:18px;color:var(--svag);font-size:13px}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+td,th{padding:6px 4px;border-top:1px solid var(--linje);text-align:left;vertical-align:top}th{font-size:12px;color:var(--svag);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}tr.vald td{background:var(--acc2)}
+.nr{font-weight:700;width:26px}.mot{font-size:12px;color:var(--svag)}.minus{color:var(--varn)}
+.tagg{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--acc);color:var(--kort);margin-left:4px}
+.tagg.skrall{background:var(--varn)}
+details summary{cursor:pointer;color:var(--svag);font-size:13px;margin-top:6px}
+footer{font-size:12px;color:var(--svag);margin-top:20px}
+</style></head>
+<body><main>
+<div class="svag" id="topp">V75-förslag</div>
+<h1 id="rubrik">Östersund 2026-12-12</h1>
+<section class="kort">
+  <div class="kontroller">
+    <div><label class="rubrik" for="insats">Insats</label><select id="insats"></select></div>
+    <div><label class="rubrik">Nivå</label><div class="nivaer" id="nivaer"></div></div>
+  </div>
+  <div class="sys" id="sys">8 / 1-4-5-6-9 / 9 / 4 / 4-7 / 2-10-12 / 2-7-9-12-15</div>
+  <div class="svag" id="kostnad">150 rader · <b>90.00 kr</b></div>
+  <div class="siffror">
+    <div><b id="p7">8,79 %</b><span class="svag">7 rätt</span></div>
+    <div><b id="p6">35,4 %</b><span class="svag">minst 6 rätt</span></div>
+    <div><b id="p5">68,4 %</b><span class="svag">minst 5 rätt</span></div>
+  </div>
+  <div class="svag" id="vk" style="margin-top:8px"></div>
+  <div class="rektext" id="rektext" hidden></div>
+  <div class="svag" id="meta" style="margin-top:8px"></div>
+</section>
+<div id="avdelningar"></div>
+<footer>Chans = modellens vinstchans (marknad + historik i liknande lopp + form, tider, spår, kusk, skor, väder).
+Folket = andel av V75-spelet. SKRÄLLCHANS = analysen ser stor chans att en lågt spelad häst vinner;
+systemet tar då med den häst som har bäst värde. SPELA SÄKERT = låg skrällchans, favoriten bär.
+Det här är statistik, inga garantier. Spela med pengar du har råd att förlora – stödlinjen.se.</footer>
+</main>
+<script type="application/json" id="data">{"spelform": "V75", "datum": "2026-12-12", "bana": "Östersund", "radpris": 0.6, "insats": 100.0, "insatser": [10, 20, 30, 50, 75, 100, 150, 200, 300, 500], "nivaer": {"saker": [0.0, 0.0, "Säker"], "standard": [0.1, 0.1, "Standard"], "hog": [0.3, 0.35, "Hög risk"]}, "rekommenderad": "standard", "rekText": "Blandad omgång – standard rekommenderas", "vader": "Väder: -8 °C, vind 3 m/s", "historik": "Historiskt underlag: 4127 avgjorda lopp i databasen.", "sakertFavorit": 0.4, "skapad": "2026-12-10 15:59", "avd": [{"nr": 1, "bana": "Östersund", "distans": 2140, "startmetod": "voltstart", "info": ["Historik (25 lopp, samma bana, startmetod och distans): favoriten vann 40 %, skräll (under 10 % chans) vann 20 %", "Bedömning: tydlig favorit, kandidat till spik"], "signal": {"typ": "SPELA SÄKERT", "skrall_chans": 0.23368479049843027, "text": "Låg skrällchans (23 %), favoriten bär", "skrall_nr": 6}, "hastar": [{"nr": 8, "namn": "Set it off H.C.", "kusk": "Mats E Djuse", "spar": 8, "distans": 2140, "p": 0.6118, "a": 0.3968, "odds": 1.97, "plus": ["Senaste 5: 0-2-4-1-6 (1 segrar, 2 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.14,5", "Toppkusk Mats E Djuse (~17 % segrar)", "Skobyte"], "minus": []}, {"nr": 10, "namn": "Elmoor Face", "kusk": "Carl Johan Jepson", "spar": 10, "distans": 2140, "p": 0.13206, "a": 0.2482, "odds": 8.97, "plus": ["Senaste 5: 2-1-1-3-1 (3 segrar, 5 pallplatser)", "Toppkusk Carl Johan Jepson (~20 % segrar)", "Tränare Oscar Berglund i form (~27 % segrar)"], "minus": []}, {"nr": 2, "namn": "Midnight Madness", "kusk": "Rikard N Skoglund", "spar": 2, "distans": 2140, "p": 0.06557, "a": 0.0906, "odds": 8.06, "plus": ["Senaste 5: 5-4-1-g-1 (2 segrar, 2 pallplatser)", "Tränare Rikard N Skoglund i form (~19 % segrar)", "Spår 2: 13 % segrar historiskt (n=20)", "Skobyte"], "minus": ["Långsammare tider än fältet (1.17,0)"]}, {"nr": 6, "namn": "Edes Coktail", "kusk": "Ingvar Nyberg", "spar": 6, "distans": 2140, "p": 0.06351, "a": 0.0199, "odds": 6.49, "plus": ["Senaste 5: 2-6-1-1-g (2 segrar, 3 pallplatser)"], "minus": []}, {"nr": 12, "namn": "Almond Remix", "kusk": "Henrik Svensson", "spar": 12, "distans": 2140, "p": 0.02899, "a": 0.0906, "odds": 26.93, "plus": ["Senaste 5: 1-7-5-1-1 (3 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.14,9"], "minus": []}, {"nr": 9, "namn": "Poetical Trot", "kusk": "Örjan Kihlström", "spar": 9, "distans": 2140, "p": 0.02449, "a": 0.0378, "odds": 17.62, "plus": ["Snabbaste tiden i fältet nyligen: 1.14,7", "Toppkusk Örjan Kihlström (~16 % segrar)"], "minus": ["Senaste 5: 4-g-4-4-2 (0 segrar, 1 pallplatser)"]}, {"nr": 4, "namn": "Alfred Gratien", "kusk": "Jill Ivarsson", "spar": 4, "distans": 2140, "p": 0.01804, "a": 0.0209, "odds": 33.88, "plus": ["Spår 4: 14 % segrar historiskt (n=17)"], "minus": ["Senaste 5: 4-3-7-1-g (1 segrar, 2 pallplatser)", "Galopp i 2 av 5 senaste"]}, {"nr": 1, "namn": "Roosevelt", "kusk": "Marcus Lilius", "spar": 1, "distans": 2140, "p": 0.01631, "a": 0.023, "odds": 19.93, "plus": ["Spår 1: 11 % segrar historiskt (n=25)"], "minus": ["Senaste 5: 0-g-2-1-2 (1 segrar, 3 pallplatser)", "Långsammare tider än fältet (1.16,7)"]}, {"nr": 7, "namn": "Järnladyn", "kusk": "Henrik Kihle", "spar": 7, "distans": 2140, "p": 0.01226, "a": 0.0115, "odds": 32.58, "plus": ["Senaste 5: 7-2-3-2-6 (0 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.14,8", "Vagnbyte: Vanlig"], "minus": []}, {"nr": 11, "namn": "Luscious Sisu", "kusk": "Susanne H Osterling", "spar": 11, "distans": 2140, "p": 0.0108, "a": 0.006, "odds": 37.82, "plus": ["Senaste 5: 5-4-6-1-1 (2 segrar, 2 pallplatser)"], "minus": []}, {"nr": 3, "namn": "Iulius Zet", "kusk": "Micael Melander", "spar": 3, "distans": 2140, "p": 0.00842, "a": 0.009, "odds": 22.72, "plus": ["Skobyte", "Vagnbyte: Vanlig"], "minus": ["Senaste 5: g-7-g-2-2 (0 segrar, 2 pallplatser)", "Galopp i 2 av 5 senaste", "Spår 3: 3 % segrar historiskt (n=19)"]}, {"nr": 5, "namn": "Elias K.J.", "kusk": "Erik Braekken", "spar": 5, "distans": 2140, "p": 0.00774, "a": 0.0458, "odds": 99.99, "plus": ["Senaste 5: 1-4-1-g-2 (2 segrar, 3 pallplatser)", "Skobyte", "Vagnbyte: Vanlig"], "minus": []}]}, {"nr": 2, "bana": "Östersund", "distans": 1640, "startmetod": "autostart", "info": ["Historik (62 lopp, samma bana och startmetod): favoriten vann 42 %, skräll (under 10 % chans) vann 18 %"], "signal": {"typ": "SKRÄLLCHANS", "skrall_chans": 0.4289934281439263, "text": "43 % chans att en lågt spelad häst vinner – bäst värde: nr 1 Ove Schermer", "skrall_nr": 1}, "hastar": [{"nr": 5, "namn": "Satisfiction", "kusk": "Carl Johan Jepson", "spar": 5, "distans": 1640, "p": 0.35327, "a": 0.4905, "odds": 3.86, "plus": ["Senaste 5: 4-2-4-3-1 (1 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.11,2", "Toppkusk Carl Johan Jepson (~20 % segrar)"], "minus": []}, {"nr": 1, "namn": "Ove Schermer", "kusk": "Ole Johan Östre", "spar": 1, "distans": 1640, "p": 0.2555, "a": 0.0351, "odds": 3.91, "plus": ["Senaste 5: 3-5-1-2-5 (1 segrar, 3 pallplatser)", "Tränare Oscar Berglund i form (~27 % segrar)", "Spår 1: 14 % segrar historiskt (n=62)"], "minus": []}, {"nr": 9, "namn": "Supercharged", "kusk": "Mats E Djuse", "spar": 9, "distans": 1640, "p": 0.11047, "a": 0.0695, "odds": 5.83, "plus": ["Senaste 5: 1-1-6-g-8 (2 segrar, 2 pallplatser)", "Toppkusk Mats E Djuse (~17 % segrar)", "Skobyte"], "minus": ["Galopp i 2 av 5 senaste", "Spår 9: 3 % segrar historiskt (n=54)"]}, {"nr": 4, "namn": "Laststarinheaven", "kusk": "Troels Andersen", "spar": 4, "distans": 1640, "p": 0.07805, "a": 0.0702, "odds": 8.53, "plus": ["Senaste 5: 2-3-1-2-1 (2 segrar, 5 pallplatser)", "Toppkusk Troels Andersen (~20 % segrar)", "Skobyte"], "minus": ["Spår 4: 4 % segrar historiskt (n=62)"]}, {"nr": 6, "namn": "Mastroianni", "kusk": "Örjan Kihlström", "spar": 6, "distans": 1640, "p": 0.0608, "a": 0.0546, "odds": 12.93, "plus": ["Senaste 5: 4-2-0-2-1 (1 segrar, 3 pallplatser)", "Toppkusk Örjan Kihlström (~16 % segrar)", "Spår 6: 17 % segrar historiskt (n=61)", "Skobyte", "Vagnbyte: Amerikansk"], "minus": []}, {"nr": 8, "namn": "Villiam Avenue", "kusk": "Henrik Kihle", "spar": 8, "distans": 1640, "p": 0.05002, "a": 0.1843, "odds": 16.13, "plus": ["Senaste 5: 2-5-1-1-0 (2 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.12,1", "Vagnbyte: Amerikansk"], "minus": []}, {"nr": 2, "namn": "Vidar Burge", "kusk": "Zeb Jonasson", "spar": 2, "distans": 1640, "p": 0.03309, "a": 0.0162, "odds": 13.88, "plus": ["Senaste 5: 5-5-1-1-2 (2 segrar, 3 pallplatser)", "Skobyte"], "minus": []}, {"nr": 10, "namn": "Maserati Salt", "kusk": "Paw Mahony", "spar": 10, "distans": 1640, "p": 0.02237, "a": 0.0292, "odds": 17.06, "plus": ["Senaste 5: 3-2-3-5-3 (0 segrar, 4 pallplatser)", "Skobyte"], "minus": []}, {"nr": 11, "namn": "Urgent Beat", "kusk": "Henrik Svensson", "spar": 11, "distans": 1640, "p": 0.01863, "a": 0.0073, "odds": 15.64, "plus": ["Senaste 5: 3-1-2-0-0 (1 segrar, 3 pallplatser)"], "minus": ["Långsammare tider än fältet (1.16,3)"]}, {"nr": 3, "namn": "Boba Fett", "kusk": "Marcus Lilius", "spar": 3, "distans": 1640, "p": 0.0068, "a": 0.0098, "odds": 49.33, "plus": [], "minus": ["Senaste 5: 5-5-1-7-1 (2 segrar, 2 pallplatser)", "Galopp i 2 av 5 senaste"]}, {"nr": 12, "namn": "Moni Debbi", "kusk": "Tomas Pettersson", "spar": 12, "distans": 1640, "p": 0.00589, "a": 0.0186, "odds": 93.87, "plus": ["Senaste 5: 1-1-2-2-2 (2 segrar, 5 pallplatser)", "Vagnbyte: Vanlig"], "minus": ["Spår 12: 5 % segrar historiskt (n=27)"]}, {"nr": 7, "namn": "Global Girlpower", "kusk": "Rikard N Skoglund", "spar": 7, "distans": 1640, "p": 0.00511, "a": 0.0148, "odds": 93.87, "plus": ["Vagnbyte: Amerikansk"], "minus": ["Senaste 5: 1-8-5-g-3 (1 segrar, 2 pallplatser)", "Galopp i 2 av 5 senaste"]}]}, {"nr": 3, "bana": "Östersund", "distans": 2140, "startmetod": "voltstart", "info": ["Historik (25 lopp, samma bana, startmetod och distans): favoriten vann 40 %, skräll (under 10 % chans) vann 20 %", "Bedömning: tydlig favorit, kandidat till spik"], "signal": {"typ": "SPELA SÄKERT", "skrall_chans": 0.2874949173862985, "text": "Låg skrällchans (29 %), favoriten bär", "skrall_nr": 10}, "hastar": [{"nr": 9, "namn": "Brenne Olivia", "kusk": "Örjan Kihlström", "spar": 5, "distans": 2160, "p": 0.60952, "a": 0.5572, "odds": 2.47, "plus": ["Senaste 5: 1-1-1-1-1 (5 segrar, 5 pallplatser)", "Toppkusk Örjan Kihlström (~16 % segrar)"], "minus": ["Tillägg 20 m"]}, {"nr": 11, "namn": "Guli Stina", "kusk": "Fredrik Plassen", "spar": 2, "distans": 2180, "p": 0.06418, "a": 0.0241, "odds": 10.69, "plus": ["Senaste 5: 5-g-1-1-4 (2 segrar, 2 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.24,1", "Tränare Anders Wallin i form (~15 % segrar)"], "minus": ["Tillägg 40 m"]}, {"nr": 10, "namn": "Tiras Perla", "kusk": "Carl Johan Jepson", "spar": 1, "distans": 2180, "p": 0.05633, "a": 0.0112, "odds": 12.97, "plus": ["Senaste 5: g-0-1-3-0 (1 segrar, 2 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.23,3", "Toppkusk Carl Johan Jepson (~20 % segrar)", "Skobyte"], "minus": ["Tillägg 40 m"]}, {"nr": 14, "namn": "Tekno Tana", "kusk": "Henrik Kihle", "spar": 1, "distans": 2200, "p": 0.04466, "a": 0.163, "odds": 30.07, "plus": ["Senaste 5: 1-1-7-1-5 (3 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.22,9", "Tränare Robert Skoglund i form (~15 % segrar)"], "minus": ["Tillägg 60 m"]}, {"nr": 4, "namn": "Mynta V.S.", "kusk": "Mats E Djuse", "spar": 4, "distans": 2140, "p": 0.04388, "a": 0.0177, "odds": 6.91, "plus": ["Toppkusk Mats E Djuse (~17 % segrar)", "Spår 4: 14 % segrar historiskt (n=17)", "Skobyte"], "minus": ["Senaste 5: 4-g-7-8-g (0 segrar, 0 pallplatser)", "Galopp i 3 av 5 senaste", "Långsammare tider än fältet (1.28,5)"]}, {"nr": 5, "namn": "Hög Decibel", "kusk": "Stig Jarle Röste", "spar": 1, "distans": 2160, "p": 0.03593, "a": 0.0628, "odds": 13.0, "plus": ["Senaste 5: 3-2-3-4-2 (0 segrar, 4 pallplatser)"], "minus": ["Galopp i 2 av 5 senaste", "Tillägg 20 m"]}, {"nr": 7, "namn": "LanglandsBallerina", "kusk": "Tomas Pettersson", "spar": 3, "distans": 2160, "p": 0.03288, "a": 0.0259, "odds": 9.73, "plus": [], "minus": ["Senaste 5: g-g-g-5-1 (1 segrar, 1 pallplatser)", "Galopp i 3 av 5 senaste", "Tillägg 20 m"]}, {"nr": 2, "namn": "Fjellkos Borka", "kusk": "Petter Lundberg", "spar": 2, "distans": 2140, "p": 0.03096, "a": 0.0079, "odds": 12.57, "plus": ["Senaste 5: 5-0-3-2-3 (0 segrar, 3 pallplatser)", "Spår 2: 13 % segrar historiskt (n=20)"], "minus": []}, {"nr": 3, "namn": "Lille Rose G.L.", "kusk": "Rikard N Skoglund", "spar": 3, "distans": 2140, "p": 0.01629, "a": 0.0186, "odds": 20.8, "plus": ["Skobyte"], "minus": ["Senaste 5: 5-g-5-7-2 (0 segrar, 1 pallplatser)", "Spår 3: 3 % segrar historiskt (n=19)"]}, {"nr": 1, "namn": "Vejmo Märta", "kusk": "Thommy Enberg", "spar": 1, "distans": 2140, "p": 0.01595, "a": 0.0801, "odds": 30.99, "plus": ["Senaste 5: 1-1-3-g-1 (3 segrar, 4 pallplatser)", "Vagnbyte: Vanlig"], "minus": ["Galopp i 2 av 5 senaste", "Långsammare tider än fältet (1.30,0)"]}, {"nr": 12, "namn": "Åse Fryd", "kusk": "Ole Johan Östre", "spar": 3, "distans": 2180, "p": 0.01355, "a": 0.0072, "odds": 34.05, "plus": ["Senaste 5: 0-3-2-6-6 (0 segrar, 2 pallplatser)"], "minus": ["Tillägg 40 m"]}, {"nr": 6, "namn": "Pave Faksa T.M.", "kusk": "Kristin Mogset", "spar": 2, "distans": 2160, "p": 0.01149, "a": 0.0038, "odds": 34.43, "plus": [], "minus": ["Senaste 5: 4-8-5-4-6 (0 segrar, 0 pallplatser)", "Tillägg 20 m"]}, {"nr": 8, "namn": "Sjö Kosa", "kusk": "Marcus Lilius", "spar": 4, "distans": 2160, "p": 0.00927, "a": 0.009, "odds": 99.99, "plus": ["Senaste 5: 2-2-8-1-4 (1 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.24,1", "Tränare Jan-Olov Persson i form (~17 % segrar)"], "minus": ["Galopp i 2 av 5 senaste", "Tillägg 20 m"]}, {"nr": 15, "namn": "Ethel", "kusk": "Henrik Svensson", "spar": 2, "distans": 2200, "p": 0.00872, "a": 0.0078, "odds": 59.82, "plus": ["Senaste 5: 6-2-3-0-4 (0 segrar, 2 pallplatser)"], "minus": ["Tillägg 60 m"]}, {"nr": 13, "namn": "Jonases Ninja", "kusk": "Johanna Stark", "spar": 4, "distans": 2180, "p": 0.00639, "a": 0.0037, "odds": 99.99, "plus": ["Senaste 5: 7-5-3-2-0 (0 segrar, 2 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.23,8"], "minus": ["Tillägg 40 m"]}]}, {"nr": 4, "bana": "Östersund", "distans": 2140, "startmetod": "voltstart", "info": ["Historik (25 lopp, samma bana, startmetod och distans): favoriten vann 40 %, skräll (under 10 % chans) vann 20 %", "Bedömning: tydlig favorit, kandidat till spik"], "signal": {"typ": "SPELA SÄKERT", "skrall_chans": 0.2238105934009104, "text": "Låg skrällchans (22 %), favoriten bär", "skrall_nr": 3}, "hastar": [{"nr": 4, "namn": "Maniac Mom Sisu", "kusk": "Carl Johan Jepson", "spar": 4, "distans": 2140, "p": 0.57247, "a": 0.3136, "odds": 2.3, "plus": ["Senaste 5: 5-2-6-7-3 (0 segrar, 2 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.13,9", "Toppkusk Carl Johan Jepson (~20 % segrar)", "Spår 4: 14 % segrar historiskt (n=17)", "Skobyte"], "minus": []}, {"nr": 13, "namn": "O.P.'s Katrin", "kusk": "Mats E Djuse", "spar": 3, "distans": 2160, "p": 0.16299, "a": 0.1085, "odds": 4.33, "plus": ["Senaste 5: 2-5-3-2-3 (0 segrar, 4 pallplatser)", "Toppkusk Mats E Djuse (~17 % segrar)", "Tränare Markus Pihlström i form (~15 % segrar)", "Vagnbyte: Vanlig"], "minus": ["Tillägg 20 m"]}, {"nr": 3, "namn": "Långstrumpan", "kusk": "Petter Lundberg", "spar": 3, "distans": 2140, "p": 0.09406, "a": 0.0488, "odds": 4.49, "plus": ["Senaste 5: 1-6-1-g-0 (2 segrar, 2 pallplatser)", "Vagnbyte: Vanlig"], "minus": ["Galopp i 2 av 5 senaste", "Långsammare tider än fältet (1.15,9)", "Spår 3: 3 % segrar historiskt (n=19)"]}, {"nr": 1, "namn": "Teaberry", "kusk": "Katrin K Frick", "spar": 1, "distans": 2140, "p": 0.03574, "a": 0.0915, "odds": 11.68, "plus": ["Spår 1: 11 % segrar historiskt (n=25)", "Skobyte"], "minus": ["Senaste 5: 4-0-0-7-1 (1 segrar, 1 pallplatser)"]}, {"nr": 14, "namn": "Sparkling Power", "kusk": "Fredrik Plassen", "spar": 4, "distans": 2160, "p": 0.02485, "a": 0.2212, "odds": 28.6, "plus": ["Snabbaste tiden i fältet nyligen: 1.12,8", "Skobyte"], "minus": ["Senaste 5: 6-0-5-2-5 (0 segrar, 1 pallplatser)", "Tillägg 20 m"]}, {"nr": 6, "namn": "Endearing", "kusk": "Henrik Svensson", "spar": 6, "distans": 2140, "p": 0.018, "a": 0.0204, "odds": 35.02, "plus": ["Senaste 5: 2-5-4-2-5 (0 segrar, 2 pallplatser)"], "minus": []}, {"nr": 15, "namn": "Adora Liss", "kusk": "Henrik Kihle", "spar": 5, "distans": 2160, "p": 0.01776, "a": 0.0603, "odds": 29.07, "plus": ["Senaste 5: 0-8-1-4-3 (1 segrar, 2 pallplatser)", "Skobyte"], "minus": ["Tillägg 20 m"]}, {"nr": 10, "namn": "Tracy Tribut", "kusk": "Rikard N Skoglund", "spar": 10, "distans": 2140, "p": 0.016, "a": 0.0621, "odds": 93.08, "plus": ["Senaste 5: 1-1-2-2-g (2 segrar, 4 pallplatser)", "Tränare Rikard N Skoglund i form (~19 % segrar)"], "minus": ["Långsammare tider än fältet (1.16,0)"]}, {"nr": 7, "namn": "Go Girl Trot", "kusk": "Ida Olsson", "spar": 7, "distans": 2140, "p": 0.01329, "a": 0.0096, "odds": 42.17, "plus": ["Senaste 5: 1-2-7-4-g (1 segrar, 2 pallplatser)", "Skobyte"], "minus": []}, {"nr": 11, "namn": "Ziva Bris", "kusk": "Örjan Kihlström", "spar": 1, "distans": 2160, "p": 0.0125, "a": 0.0282, "odds": 33.74, "plus": ["Toppkusk Örjan Kihlström (~16 % segrar)", "Skobyte"], "minus": ["Senaste 5: 0-5-8-g-0 (0 segrar, 0 pallplatser)", "Tillägg 20 m"]}, {"nr": 5, "namn": "First Cookie Dream", "kusk": "Ole Johan Östre", "spar": 5, "distans": 2140, "p": 0.01136, "a": 0.0091, "odds": 28.05, "plus": ["Skobyte"], "minus": ["Senaste 5: 5-3-6-2-g (0 segrar, 2 pallplatser)", "Långsammare tider än fältet (1.15,8)"]}, {"nr": 2, "namn": "Lindendale's Iris", "kusk": "Hans Bergh", "spar": 2, "distans": 2140, "p": 0.00674, "a": 0.0062, "odds": 99.99, "plus": ["Senaste 5: 5-1-4-4-g (1 segrar, 1 pallplatser)", "Spår 2: 13 % segrar historiskt (n=20)"], "minus": []}, {"nr": 12, "namn": "Virtual Reality", "kusk": "Marcus Lilius", "spar": 2, "distans": 2160, "p": 0.0065, "a": 0.0112, "odds": 99.99, "plus": ["Snabbaste tiden i fältet nyligen: 1.14,0", "Tränare Markus Pihlström i form (~15 % segrar)"], "minus": ["Senaste 5: 7-3-3-0-4 (0 segrar, 2 pallplatser)", "Tillägg 20 m"]}, {"nr": 9, "namn": "Stylish Jog", "kusk": "Kevin Svedlund", "spar": 9, "distans": 2140, "p": 0.00522, "a": 0.0046, "odds": 99.99, "plus": ["Senaste 5: 6-1-4-8-7 (1 segrar, 1 pallplatser)"], "minus": []}, {"nr": 8, "namn": "Vamos", "kusk": "Jill Ivarsson", "spar": 8, "distans": 2140, "p": 0.00252, "a": 0.0045, "odds": 99.99, "plus": ["Senaste 5: 4-3-2-5-0 (0 segrar, 2 pallplatser)", "Vagnbyte: Vanlig"], "minus": ["Långsammare tider än fältet (1.16,5)"]}]}, {"nr": 5, "bana": "Östersund", "distans": 2140, "startmetod": "autostart", "info": ["Historik (41 lopp, samma bana, startmetod och distans): favoriten vann 39 %, skräll (under 10 % chans) vann 15 %", "Bedömning: tydlig favorit, kandidat till spik"], "signal": {"typ": "SPELA SÄKERT", "skrall_chans": 0.177245359301174, "text": "Låg skrällchans (18 %), favoriten bär", "skrall_nr": 12}, "hastar": [{"nr": 4, "namn": "Tangelo Lane", "kusk": "Mats E Djuse", "spar": 4, "distans": 2140, "p": 0.48176, "a": 0.6049, "odds": 2.03, "plus": ["Senaste 5: g-1-1-1-3 (3 segrar, 4 pallplatser)", "Toppkusk Mats E Djuse (~17 % segrar)"], "minus": ["Spår 4: 4 % segrar historiskt (n=41)"]}, {"nr": 7, "namn": "Clover Club", "kusk": "Örjan Kihlström", "spar": 7, "distans": 2140, "p": 0.24819, "a": 0.1435, "odds": 4.7, "plus": ["Senaste 5: 2-1-1-2-2 (2 segrar, 5 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.14,0", "Toppkusk Örjan Kihlström (~16 % segrar)", "Tränare Oscar Berglund i form (~27 % segrar)"], "minus": ["Galopp i 2 av 5 senaste", "Spår 7: 6 % segrar historiskt (n=38)"]}, {"nr": 8, "namn": "Philip La Roque", "kusk": "Rikard N Skoglund", "spar": 8, "distans": 2140, "p": 0.0722, "a": 0.1215, "odds": 14.53, "plus": ["Senaste 5: 1-1-1-4-3 (3 segrar, 4 pallplatser)", "Skobyte"], "minus": ["Spår 8: 5 % segrar historiskt (n=28)"]}, {"nr": 12, "namn": "I'm a Bad Boy", "kusk": "Ole Johan Östre", "spar": 12, "distans": 2140, "p": 0.05208, "a": 0.0125, "odds": 9.59, "plus": ["Senaste 5: 1-2-1-0-4 (2 segrar, 3 pallplatser)"], "minus": ["Spår 12: 7 % segrar historiskt (n=17)"]}, {"nr": 1, "namn": "Nico Silver", "kusk": "Hanna Forslin", "spar": 1, "distans": 2140, "p": 0.0489, "a": 0.0172, "odds": 14.46, "plus": ["Senaste 5: 1-1-g-2-3 (2 segrar, 4 pallplatser)", "Spår 1: 18 % segrar historiskt (n=41)"], "minus": []}, {"nr": 6, "namn": "Bransbys Saga", "kusk": "Fredrik Plassen", "spar": 6, "distans": 2140, "p": 0.02401, "a": 0.0084, "odds": 16.58, "plus": ["Spår 6: 14 % segrar historiskt (n=41)"], "minus": ["Senaste 5: 0-2-0-4-1 (1 segrar, 2 pallplatser)"]}, {"nr": 3, "namn": "True Eagle", "kusk": "Carl Johan Jepson", "spar": 3, "distans": 2140, "p": 0.02005, "a": 0.0396, "odds": 29.23, "plus": ["Toppkusk Carl Johan Jepson (~20 % segrar)", "Spår 3: 12 % segrar historiskt (n=41)"], "minus": ["Senaste 5: 1-g-g-g-1 (2 segrar, 2 pallplatser)", "Galopp i 3 av 5 senaste"]}, {"nr": 9, "namn": "Maxim af Djupmyra", "kusk": "Marcus Lilius", "spar": 9, "distans": 2140, "p": 0.01791, "a": 0.0139, "odds": 25.62, "plus": ["Senaste 5: 1-1-4-5-7 (2 segrar, 2 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.14,4"], "minus": ["Spår 9: 4 % segrar historiskt (n=34)"]}, {"nr": 10, "namn": "Staro Timo", "kusk": "Stefan Arvidsson", "spar": 10, "distans": 2140, "p": 0.01419, "a": 0.0156, "odds": 32.92, "plus": ["Spår 10: 12 % segrar historiskt (n=31)"], "minus": ["Senaste 5: 1-0-g-1-2 (2 segrar, 3 pallplatser)", "Galopp i 2 av 5 senaste"]}, {"nr": 5, "namn": "Tiamo Dejavu", "kusk": "Kevin Svedlund", "spar": 5, "distans": 2140, "p": 0.00918, "a": 0.0147, "odds": 39.78, "plus": ["Snabbaste tiden i fältet nyligen: 1.13,5"], "minus": ["Senaste 5: 2-8-2-5-5 (0 segrar, 2 pallplatser)"]}, {"nr": 11, "namn": "Plenty Coups", "kusk": "Ludwig Wickman", "spar": 11, "distans": 2140, "p": 0.00695, "a": 0.0045, "odds": 43.81, "plus": [], "minus": ["Senaste 5: 5-2-1-4-4 (1 segrar, 2 pallplatser)", "Galopp i 2 av 5 senaste"]}, {"nr": 2, "namn": "Shivers", "kusk": "Henrik Svensson", "spar": 2, "distans": 2140, "p": 0.00458, "a": 0.0036, "odds": 54.25, "plus": ["Spår 2: 14 % segrar historiskt (n=41)"], "minus": ["Senaste 5: 5-2-0-7-1 (1 segrar, 2 pallplatser)", "Långsammare tider än fältet (1.20,0)"]}]}, {"nr": 6, "bana": "Östersund", "distans": 2140, "startmetod": "autostart", "info": ["Historik (41 lopp, samma bana, startmetod och distans): favoriten vann 39 %, skräll (under 10 % chans) vann 15 %", "Bedömning: tydlig favorit, kandidat till spik"], "signal": {"typ": "", "skrall_chans": 0.2586336163035875, "text": "Skrällchans 26 %", "skrall_nr": null}, "hastar": [{"nr": 10, "namn": "GooGoo Fairytale", "kusk": "Mats E Djuse", "spar": 10, "distans": 2140, "p": 0.46613, "a": 0.3613, "odds": 2.21, "plus": ["Senaste 5: 1-0-g-2-3 (1 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.12,0", "Toppkusk Mats E Djuse (~17 % segrar)", "Spår 10: 12 % segrar historiskt (n=31)"], "minus": []}, {"nr": 2, "namn": "Lots of Fun Sisu", "kusk": "Petter Lundberg", "spar": 2, "distans": 2140, "p": 0.20038, "a": 0.3402, "odds": 4.9, "plus": ["Senaste 5: 1-1-1-2-0 (3 segrar, 4 pallplatser)", "Spår 2: 14 % segrar historiskt (n=41)"], "minus": ["Långsammare tider än fältet (1.14,3)"]}, {"nr": 12, "namn": "S.G.Mistral", "kusk": "Örjan Kihlström", "spar": 12, "distans": 2140, "p": 0.14462, "a": 0.0954, "odds": 8.34, "plus": ["Senaste 5: 3-2-1-3-1 (2 segrar, 5 pallplatser)", "Toppkusk Örjan Kihlström (~16 % segrar)", "Tränare Oscar Berglund i form (~27 % segrar)"], "minus": ["Spår 12: 7 % segrar historiskt (n=17)"]}, {"nr": 7, "namn": "Pure Atlas", "kusk": "Carl Johan Jepson", "spar": 7, "distans": 2140, "p": 0.05326, "a": 0.0601, "odds": 10.92, "plus": ["Toppkusk Carl Johan Jepson (~20 % segrar)"], "minus": ["Senaste 5: 1-0-8-0-g (1 segrar, 1 pallplatser)", "Spår 7: 6 % segrar historiskt (n=38)"]}, {"nr": 8, "namn": "Västerbo Tramp", "kusk": "Rikard N Skoglund", "spar": 8, "distans": 2140, "p": 0.03714, "a": 0.0432, "odds": 7.84, "plus": ["Skobyte"], "minus": ["Senaste 5: 5-0-0-3-3 (0 segrar, 2 pallplatser)", "Långsammare tider än fältet (1.14,0)", "Spår 8: 5 % segrar historiskt (n=28)"]}, {"nr": 5, "namn": "Mago Launcher", "kusk": "Tomas Pettersson", "spar": 5, "distans": 2140, "p": 0.03163, "a": 0.0349, "odds": 19.77, "plus": ["Snabbaste tiden i fältet nyligen: 1.11,4"], "minus": ["Senaste 5: 3-6-3-2-g (0 segrar, 3 pallplatser)"]}, {"nr": 1, "namn": "Evergreen Bar", "kusk": "Henrik Kihle", "spar": 1, "distans": 2140, "p": 0.02158, "a": 0.0084, "odds": 26.35, "plus": ["Senaste 5: 6-1-2-1-0 (2 segrar, 3 pallplatser)", "Tränare Oscar Berglund i form (~27 % segrar)", "Spår 1: 18 % segrar historiskt (n=41)"], "minus": []}, {"nr": 6, "namn": "Sighni Burge", "kusk": "Zeb Jonasson", "spar": 6, "distans": 2140, "p": 0.02067, "a": 0.0104, "odds": 25.57, "plus": ["Senaste 5: 5-7-3-2-1 (1 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.11,6", "Spår 6: 14 % segrar historiskt (n=41)", "Skobyte"], "minus": []}, {"nr": 11, "namn": "Bettle Hanover", "kusk": "Marcus Lilius", "spar": 11, "distans": 2140, "p": 0.01349, "a": 0.0254, "odds": 43.57, "plus": ["Senaste 5: 2-1-0-2-0 (1 segrar, 3 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.12,3"], "minus": []}, {"nr": 9, "namn": "Bank Angel", "kusk": "Henrik Svensson", "spar": 9, "distans": 2140, "p": 0.00615, "a": 0.0062, "odds": 40.81, "plus": [], "minus": ["Senaste 5: 4-g-1-4-3 (1 segrar, 2 pallplatser)", "Spår 9: 4 % segrar historiskt (n=34)"]}, {"nr": 4, "namn": "Evita Jacase", "kusk": "Noralf Braekken", "spar": 4, "distans": 2140, "p": 0.00303, "a": 0.0085, "odds": 99.99, "plus": ["Senaste 5: 0-2-2-5-1 (1 segrar, 3 pallplatser)"], "minus": ["Spår 4: 4 % segrar historiskt (n=41)"]}, {"nr": 3, "namn": "Staro Roseway", "kusk": "Susanne H Osterling", "spar": 3, "distans": 2140, "p": 0.00193, "a": 0.006, "odds": 99.99, "plus": ["Spår 3: 12 % segrar historiskt (n=41)", "Vagnbyte: Amerikansk"], "minus": ["Senaste 5: 0-8-6-5-2 (0 segrar, 1 pallplatser)", "Långsammare tider än fältet (1.13,9)"]}]}, {"nr": 7, "bana": "Östersund", "distans": 2640, "startmetod": "voltstart", "info": ["Historik (27 lopp, samma bana och startmetod): favoriten vann 37 %, skräll (under 10 % chans) vann 19 %"], "signal": {"typ": "", "skrall_chans": 0.23594959942634627, "text": "Skrällchans 24 %", "skrall_nr": 2}, "hastar": [{"nr": 15, "namn": "Epsom As", "kusk": "Carl Johan Jepson", "spar": 1, "distans": 2700, "p": 0.42027, "a": 0.2416, "odds": 4.08, "plus": ["Senaste 5: 1-1-2-2-6 (2 segrar, 4 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.13,4", "Toppkusk Carl Johan Jepson (~20 % segrar)", "Tränare Oscar Berglund i form (~27 % segrar)"], "minus": ["Tillägg 60 m"]}, {"nr": 7, "namn": "The Little Plug", "kusk": "Örjan Kihlström", "spar": 2, "distans": 2660, "p": 0.14012, "a": 0.298, "odds": 7.23, "plus": ["Senaste 5: 1-g-g-1-0 (2 segrar, 2 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.13,7", "Toppkusk Örjan Kihlström (~16 % segrar)", "Skobyte"], "minus": ["Galopp i 2 av 5 senaste", "Tillägg 20 m"]}, {"nr": 9, "namn": "Readly Winner", "kusk": "Rikard N Skoglund", "spar": 4, "distans": 2660, "p": 0.08917, "a": 0.1415, "odds": 7.54, "plus": ["Senaste 5: 5-6-1-0-g (1 segrar, 1 pallplatser)", "Skobyte"], "minus": ["Tillägg 20 m"]}, {"nr": 12, "namn": "Rock Solid", "kusk": "Mats E Djuse", "spar": 7, "distans": 2660, "p": 0.08064, "a": 0.1124, "odds": 8.97, "plus": ["Senaste 5: 3-2-6-3-5 (0 segrar, 3 pallplatser)", "Toppkusk Mats E Djuse (~17 % segrar)", "Skobyte"], "minus": ["Tillägg 20 m"]}, {"nr": 2, "namn": "Grand Eagle", "kusk": "Henrik Svensson", "spar": 2, "distans": 2640, "p": 0.08062, "a": 0.0124, "odds": 10.9, "plus": ["Senaste 5: 1-3-4-3-6 (1 segrar, 3 pallplatser)", "Spår 2: 12 % segrar historiskt (n=22)", "Skobyte"], "minus": []}, {"nr": 1, "namn": "One Big Bang", "kusk": "Paw Mahony", "spar": 1, "distans": 2640, "p": 0.04221, "a": 0.0133, "odds": 11.73, "plus": ["Senaste 5: g-1-3-g-3 (1 segrar, 3 pallplatser)"], "minus": ["Galopp i 2 av 5 senaste"]}, {"nr": 14, "namn": "Viking Lane", "kusk": "Micael Melander", "spar": 1, "distans": 2680, "p": 0.03716, "a": 0.007, "odds": 16.01, "plus": ["Senaste 5: 3-0-3-3-2 (0 segrar, 4 pallplatser)", "Snabbaste tiden i fältet nyligen: 1.13,9", "Vagnbyte: Vanlig"], "minus": ["Tillägg 40 m"]}, {"nr": 5, "namn": "B.G.Hafsa", "kusk": "Hans Bergh", "spar": 5, "distans": 2640, "p": 0.03466, "a": 0.0063, "odds": 6.35, "plus": [], "minus": ["Senaste 5: 8-0-2-2-7 (0 segrar, 2 pallplatser)", "Galopp i 3 av 5 senaste", "Långsammare tider än fältet (1.17,2)"]}, {"nr": 4, "namn": "Lion Sisu", "kusk": "Henrik Kihle", "spar": 4, "distans": 2640, "p": 0.02704, "a": 0.0793, "odds": 17.96, "plus": ["Tränare Oscar Berglund i form (~27 % segrar)", "Spår 4: 14 % segrar historiskt (n=18)"], "minus": ["Senaste 5: g-3-4-g-g (0 segrar, 1 pallplatser)", "Galopp i 3 av 5 senaste"]}, {"nr": 10, "namn": "Global Education", "kusk": "Fredrik Plassen", "spar": 5, "distans": 2660, "p": 0.01823, "a": 0.0227, "odds": 30.53, "plus": ["Senaste 5: 4-5-2-g-0 (0 segrar, 1 pallplatser)"], "minus": ["Tillägg 20 m"]}, {"nr": 13, "namn": "Hercules Godiva", "kusk": "Marcus Lilius", "spar": 8, "distans": 2660, "p": 0.01056, "a": 0.0351, "odds": 76.33, "plus": ["Senaste 5: 4-0-0-1-6 (1 segrar, 1 pallplatser)", "Vagnbyte: Vanlig"], "minus": ["Tillägg 20 m"]}, {"nr": 3, "namn": "Moss Wood", "kusk": "Ole Johan Östre", "spar": 3, "distans": 2640, "p": 0.00655, "a": 0.0058, "odds": 38.16, "plus": [], "minus": ["Senaste 5: 0-g-8-7-5 (0 segrar, 0 pallplatser)", "Spår 3: 3 % segrar historiskt (n=21)"]}, {"nr": 6, "namn": "In Your Time", "kusk": "Kevin Svedlund", "spar": 1, "distans": 2660, "p": 0.00515, "a": 0.0174, "odds": 99.99, "plus": ["Senaste 5: 2-2-0-5-3 (0 segrar, 3 pallplatser)"], "minus": ["Tillägg 20 m"]}, {"nr": 8, "namn": "Kocu Boko", "kusk": "Tomas Pettersson", "spar": 3, "distans": 2660, "p": 0.00432, "a": 0.0047, "odds": 76.33, "plus": [], "minus": ["Senaste 5: 5-0-6-0-6 (0 segrar, 0 pallplatser)", "Tillägg 20 m"]}, {"nr": 11, "namn": "Perfect Harmony", "kusk": "Jan-Olof Johansson", "spar": 6, "distans": 2660, "p": 0.00328, "a": 0.0026, "odds": 76.33, "plus": [], "minus": ["Senaste 5: 7-6-5-4-0 (0 segrar, 0 pallplatser)", "Långsammare tider än fältet (1.16,8)", "Tillägg 20 m"]}]}]}</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const lagra = {
+  las(k, s) { try { const v = localStorage.getItem("v75_" + k); return v === null ? s : v; } catch (e) { return s; } },
+  skriv(k, v) { try { localStorage.setItem("v75_" + k, v); } catch (e) {} }
+};
+let insats = Number(lagra.las("insats", D.insats));
+if (!D.insatser.includes(insats)) insats = D.insats;
+let niva = lagra.las("niva", D.rekommenderad);
+if (!D.nivaer[niva]) niva = D.rekommenderad;
+
+const pct = (x, d = 0) => x == null ? "-" : (x * 100).toFixed(d).replace(".", ",") + " %";
+const kr = x => x.toFixed(2).replace(".", ",") + " kr";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function rangordna(hastar, lut) {
+  const nyckel = h => (lut && h.a && h.a > 0.005) ? h.p * Math.pow(h.p / h.a, lut) : h.p;
+  return [...hastar].sort((x, y) => nyckel(y) - nyckel(x));
+}
+
+function bygg(insats, niva) {
+  const [lut0, beta0] = D.nivaer[niva];
+  const tak = Math.max(1, Math.floor(insats / D.radpris + 1e-9));
+  const listor = [], mal = [];
+  let minsta = [];
+  for (const avd of D.avd) {
+    const typ = avd.signal.typ || "";
+    let lut = lut0, beta = beta0;
+    if (niva !== "saker" && typ === "SKRÄLLCHANS") { lut += 0.25; beta += 0.15; }
+    else if (typ === "SPELA SÄKERT") { lut = 0; beta *= 0.5; }
+    const lst = rangordna(avd.hastar, lut);
+    const harAndel = lst.every(h => h.a != null) && lst.reduce((s, h) => s + h.a, 0) > 0;
+    let tack = 0, folk = 0; const v = [];
+    for (const h of lst) {
+      tack += h.p; folk += (h.a || 0);
+      const t = Math.min(tack, 0.999999);
+      let x = Math.log(t);
+      if (beta && harAndel && folk > 0) x += beta * Math.log(Math.min(t / Math.min(folk, 1), 50));
+      v.push(x);
+    }
+    listor.push(lst); mal.push(v);
+    let mn = 1;
+    if (niva !== "saker" && typ === "SKRÄLLCHANS" && avd.signal.skrall_nr != null) {
+      const pos = lst.findIndex(h => h.nr === avd.signal.skrall_nr);
+      if (pos >= 0) mn = Math.max(2, pos + 1);
+    }
+    minsta.push(Math.min(mn, lst.length));
+  }
+  if (minsta.reduce((a, b) => a * b, 1) > tak) minsta = minsta.map(() => 1);
+  const k = listor.length;
+  const maxRest = new Array(k + 1).fill(0);
+  for (let i = k - 1; i >= 0; i--) maxRest[i] = maxRest[i + 1] + Math.max(...mal[i].slice(minsta[i] - 1));
+  let bastaV = -1e18, bastaAntal = null; const val = [];
+  (function dfs(i, prod, summa) {
+    if (summa + maxRest[i] <= bastaV) return;
+    if (i === k) { bastaV = summa; bastaAntal = [...val]; return; }
+    for (let n = Math.min(mal[i].length, Math.floor(tak / prod)); n >= minsta[i]; n--) {
+      val.push(n); dfs(i + 1, prod * n, summa + mal[i][n - 1]); val.pop();
+    }
+  })(0, 1, 0);
+  const valda = listor.map((l, i) => l.slice(0, bastaAntal[i]));
+  const reserver = listor.map((l, i) => l.slice(bastaAntal[i], bastaAntal[i] + 2).map(h => h.nr));
+  const tackning = valda.map(v => v.reduce((s, h) => s + h.p, 0));
+  const harFolk = listor.every(l => l.some(h => h.a));
+  const folk = valda.map(v => v.reduce((s, h) => s + (h.a || 0), 0));
+  let ford = [1];
+  for (const p of tackning) {
+    const ny = new Array(ford.length + 1).fill(0);
+    ford.forEach((v, j) => { ny[j] += v * (1 - p); ny[j + 1] += v * p; });
+    ford = ny;
+  }
+  const minst = r => ford.slice(r).reduce((a, b) => a + b, 0);
+  const rader = bastaAntal.reduce((a, b) => a * b, 1);
+  const pAlla = tackning.reduce((a, b) => a * b, 1);
+  const pFolk = harFolk ? folk.reduce((a, b) => a * b, 1) : null;
+  return { valda: valda.map(v => v.map(h => h.nr)), reserver, rader, kostnad: Math.round(rader * D.radpris * 100) / 100,
+           pAlla, p6: minst(k - 1), p5: minst(k - 2), vardekvot: pFolk ? pAlla / pFolk : null };
+}
+
+function hojd() {
+  try { parent.postMessage({ v75hojd: document.documentElement.scrollHeight }, "*"); } catch (e) {}
+}
+
+function rita() {
+  const s = bygg(insats, niva);
+  document.getElementById("sys").textContent = s.valda.map(v => [...v].sort((a, b) => a - b).join("-")).join(" / ");
+  const spar = insats - s.kostnad;
+  document.getElementById("kostnad").innerHTML = `${s.rader} rader · <b>${kr(s.kostnad)}</b> av ${insats} kr` +
+    (spar >= Math.max(5, insats * 0.12) && niva !== "saker" ? ` · ${kr(spar)} sparas (fler hästar hade sänkt värdet)` : "");
+  document.getElementById("p7").textContent = pct(s.pAlla, 2);
+  document.getElementById("p6").textContent = pct(s.p6, 1);
+  document.getElementById("p5").textContent = pct(s.p5, 1);
+  document.getElementById("vk").textContent = s.vardekvot
+    ? `Värdekvot ${s.vardekvot.toFixed(2).replace(".", ",")} – över 1 betyder bättre chans än folkets spel antyder, dvs. högre utdelning när det sitter.` : "";
+  for (const b of document.querySelectorAll(".nivaer button")) b.classList.toggle("aktiv", b.dataset.niva === niva);
+
+  const ut = [];
+  D.avd.forEach((avd, i) => {
+    const valda = s.valda[i];
+    const sig = avd.signal || {};
+    const sigKlass = sig.typ === "SKRÄLLCHANS" ? "skrall" : sig.typ === "SPELA SÄKERT" ? "sakert" : "";
+    const rader = avd.hastar.map(h => {
+      const vald = valda.includes(h.nr);
+      let tagg = "";
+      if (vald && valda.length === 1) tagg = '<span class="tagg">SPIK</span>';
+      else if (sig.skrall_nr === h.nr && sig.typ === "SKRÄLLCHANS") tagg = '<span class="tagg skrall">SKRÄLL</span>';
+      else if (h.a && h.p / h.a >= 1.4 && h.p >= 0.06) tagg = '<span class="tagg">VÄRDE</span>';
+      const plus = h.plus.map(t => `<div>+ ${esc(t)}</div>`).join("");
+      const minus = h.minus.map(t => `<div class="minus">− ${esc(t)}</div>`).join("");
+      const extra = [esc(h.kusk), h.spar ? "spår " + h.spar : "", h.distans ? h.distans + " m" : ""].filter(Boolean).join(" · ");
+      return `<tr class="${vald ? "vald" : ""}"><td class="nr">${h.nr}</td>
+        <td><b>${esc(h.namn)}</b>${tagg}<div class="mot">${extra}</div><div class="mot">${plus}${minus}</div></td>
+        <td class="n">${pct(h.p)}</td><td class="n">${pct(h.a)}</td>
+        <td class="n">${h.odds ? String(h.odds).replace(".", ",") : "-"}</td></tr>`;
+    }).join("");
+    ut.push(`<section class="kort">
+      <div class="avdhuvud"><h2>Avd ${avd.nr}${sig.typ ? `<span class="signal ${sigKlass}">${esc(sig.typ)}</span>` : ""}</h2>
+        <span class="val">${[...valda].sort((a, b) => a - b).join("-")}</span></div>
+      <div class="svag">${esc(avd.bana)}${avd.distans ? " · " + avd.distans + " m" : ""}${avd.startmetod ? " · " + avd.startmetod : ""} · reserver ${s.reserver[i].join(", ") || "-"}</div>
+      ${sig.text ? `<div class="sigtext ${sigKlass}">${esc(sig.text)}</div>` : ""}
+      <ul class="info">${avd.info.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+      <details ${i === 0 ? "open" : ""}><summary>Alla hästar och motivering</summary>
+      <table><tr><th>#</th><th>Häst</th><th class="n">Chans</th><th class="n">Folket</th><th class="n">Odds</th></tr>${rader}</table></details>
+    </section>`);
+  });
+  document.getElementById("avdelningar").innerHTML = ut.join("");
+  for (const d of document.querySelectorAll("details")) d.addEventListener("toggle", hojd);
+  hojd();
+}
+
+(function init() {
+  document.getElementById("rubrik").textContent = `${D.bana} ${D.datum}`;
+  document.getElementById("topp").textContent = `${D.spelform}-förslag · skapat ${D.skapad}`;
+  const sel = document.getElementById("insats");
+  for (const v of D.insatser) {
+    const rader = Math.floor(v / D.radpris + 1e-9);
+    const o = new Option(`${v} kr  (max ${rader} rader)`, v);
+    if (v === insats) o.selected = true;
+    sel.add(o);
+  }
+  sel.addEventListener("change", () => { insats = Number(sel.value); lagra.skriv("insats", insats); rita(); });
+  const knappar = document.getElementById("nivaer");
+  for (const [k, v] of Object.entries(D.nivaer)) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.niva = k;
+    b.innerHTML = esc(v[2]) + (k === D.rekommenderad ? '<span class="rek">★ rekommenderas</span>' : '<span class="rek">&nbsp;</span>');
+    b.addEventListener("click", () => { niva = k; lagra.skriv("niva", k); rita(); });
+    knappar.appendChild(b);
+  }
+  document.getElementById("rektext").textContent = D.rekText;
+  document.getElementById("rektext").hidden = !D.rekText;
+  document.getElementById("meta").innerHTML = [D.vader, D.historik].filter(Boolean).map(esc).join("<br>");
+  rita();
+  window.addEventListener("resize", hojd);
+})();
+</script>
+</body></html>

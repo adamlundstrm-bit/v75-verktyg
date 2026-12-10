@@ -1,0 +1,297 @@
+"""Tester utan nätverk. Kör: python -m unittest discover tests"""
+import copy
+import datetime as dt
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TMP = tempfile.mkdtemp()
+os.environ["V75_DATA"] = os.path.join(TMP, "data")
+os.environ["V75_UT"] = os.path.join(TMP, "ut")
+os.environ["V75_CACHE"] = os.path.join(TMP, "cache")
+
+from v75verktyg import atg, config, historik, huvud, modell, rapport, system, testdata, tolkning  # noqa: E402
+
+
+def _hist_db(veckor=30):
+    con = historik.db(os.path.join(tempfile.mkdtemp(), "h.sqlite"))
+    for v in range(1, veckor + 1):
+        d = (dt.date(2026, 12, 12) - dt.timedelta(days=7 * v)).isoformat()
+        historik.spara_omgang(con, tolkning.tolka_omgang(testdata.skapa_omgang(d, seed=200 + v, avgjord=True), "V75"),
+                              {"Solvalla": {"temp": 1.0, "nederbord_24h": 0.5}})
+    return con
+
+
+class TestHjalpare(unittest.TestCase):
+    def test_kmtid(self):
+        self.assertAlmostEqual(atg.kmtid_sek({"minutes": 1, "seconds": 12, "tenths": 4}), 72.4)
+        self.assertAlmostEqual(atg.kmtid_sek("1.12,4"), 72.4)
+        self.assertAlmostEqual(atg.kmtid_sek("12,4a"), 72.4)
+        self.assertIsNone(atg.kmtid_sek({"minutes": 0, "seconds": 0, "tenths": 0, "code": "u"}))
+        self.assertIsNone(atg.kmtid_sek("dist"))
+        self.assertIsNone(atg.kmtid_sek(None))
+
+    def test_odds_skala(self):
+        self.assertEqual(atg.odds_tal([345, 1200, None]), [3.45, 12.0, None])
+        self.assertEqual(atg.odds_tal([3450, 12000]), [3.45, 12.0])
+        self.assertEqual(atg.odds_tal([None, None]), [None, None])
+
+    def test_saker_lasning(self):
+        self.assertIsNone(atg.g({"a": None}, "a", "b"))
+        self.assertEqual(atg.g({"a": [{"b": 5}]}, "a", 0, "b"), 5)
+        self.assertEqual(atg.g("text", "a", standard=1), 1)
+
+
+class TestBudget(unittest.TestCase):
+    def test_max_rader(self):
+        self.assertEqual(config.MAX_RADER, 166)
+        self.assertLessEqual(config.MAX_RADER * config.RADPRIS, config.BUDGET)
+
+    def test_aldrig_over_budget(self):
+        con = _hist_db(5)
+        for seed in range(25):
+            omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=seed), "V75")
+            analys, _, _ = huvud.analysera_omgang(omg, con, hamta_hastdata=False, hamta_vader=False)
+            for strategi in system.STRATEGIER:
+                s = system.bygg_system(analys, strategi)
+                self.assertLessEqual(s["kostnad"], 100.0)
+                self.assertLessEqual(s["rader"], 166)
+                self.assertEqual(s["rader"], eval("*".join(str(len(v)) for v in s["valda"])))
+                self.assertTrue(all(len(v) >= 1 for v in s["valda"]))
+
+    def test_optimal_mot_bruteforce(self):
+        import itertools
+        import math
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=3), "V75")
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        s = system.bygg_system(analys, "saker", max_rader_=30)
+        basta = -1
+        kum = [[sum(h["p"] for h in a[:n]) for n in range(1, len(a) + 1)] for a in analys]
+        for val in itertools.product(*[range(1, 7)] * 7):
+            if math.prod(val) <= 30:
+                v = math.prod(kum[i][n - 1] for i, n in enumerate(val))
+                basta = max(basta, v)
+        self.assertAlmostEqual(s["p_alla_ratt"], basta, places=9)
+
+
+class TestFelfall(unittest.TestCase):
+    def test_strukna_halls_utanfor(self):
+        raw = testdata.skapa_omgang(seed=11)
+        raw["races"][0]["starts"][0]["scratched"] = True
+        omg = tolkning.tolka_omgang(raw, "V75")
+        res = modell.analysera_lopp(omg["lopp"][0])
+        self.assertNotIn(1, [h["nr"] for h in res])
+        self.assertAlmostEqual(sum(h["p"] for h in res), 1.0, places=6)
+
+    def test_utan_odds_anvands_spelprocent(self):
+        raw = testdata.skapa_omgang(seed=12)
+        for r in raw["races"]:
+            for s in r["starts"]:
+                s["pools"].pop("vinnare")
+        omg = tolkning.tolka_omgang(raw, "V75")
+        res = modell.analysera_lopp(omg["lopp"][0])
+        self.assertEqual(res[0]["_marknad_kalla"], "spelprocent")
+
+    def test_helt_tom_data(self):
+        """Lopp med nästan inga fält får inte krascha."""
+        raw = {"id": "V75_2026-12-12_5_4", "races": [
+            {"id": f"r{i}", "starts": [{"number": n, "horse": {}} for n in range(1, 6)]} for i in range(7)]}
+        omg = tolkning.tolka_omgang(raw, "V75")
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        s = system.bygg_system(analys)
+        self.assertLessEqual(s["kostnad"], 100)
+        rapport.html_rapport(omg, s, analys, [[] for _ in analys])
+
+    def test_konstiga_typer(self):
+        raw = testdata.skapa_omgang(seed=13)
+        st = raw["races"][1]["starts"][2]
+        st["horse"]["money"] = "okänt"
+        st["horse"]["statistics"] = None
+        st["driver"] = None
+        st["pools"]["vinnare"]["odds"] = "abc"
+        st["horse"]["shoes"] = None
+        st["postPosition"] = None
+        omg = tolkning.tolka_omgang(raw, "V75")
+        res = modell.analysera_lopp(omg["lopp"][1])
+        self.assertTrue(res)
+
+    def test_avdelning_utan_hastar_ger_tydligt_fel(self):
+        raw = testdata.skapa_omgang(seed=14)
+        for s in raw["races"][2]["starts"]:
+            s["scratched"] = True
+        omg = tolkning.tolka_omgang(raw, "V75")
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        with self.assertRaises(ValueError):
+            system.bygg_system(analys)
+
+    def test_html_escapar(self):
+        raw = testdata.skapa_omgang(seed=15)
+        raw["races"][0]["starts"][0]["horse"]["name"] = "<script>alert(1)</script>"
+        raw["races"][0]["starts"][0]["scratched"] = False
+        omg = tolkning.tolka_omgang(raw, "V75")
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        s = system.bygg_system(analys)
+        h = rapport.html_rapport(omg, s, analys, [[] for _ in analys])
+        self.assertNotIn("<script>alert", h)
+
+    def test_historik_inget_framtida(self):
+        d = testdata.skapa_start_detalj(1, fore=dt.date(2026, 12, 30))
+        poster = tolkning.tolka_historik(d, fore_datum="2026-12-01")
+        self.assertTrue(all(p["datum"] < "2026-12-01" for p in poster))
+
+    def test_modell_far_inte_avvika_extremt(self):
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=16), "V75")
+        for l in omg["lopp"]:
+            for h in modell.analysera_lopp(l):
+                self.assertLess(h["p"] / h["p_kalibrerad"], 2.5 * 1.6)
+
+
+class TestHistorik(unittest.TestCase):
+    def test_liknande_och_kalibrering(self):
+        con = _hist_db(30)
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=99), "V75")
+        stat = historik.liknande_stat(con, omg["lopp"][0], 1.0, "2026-12-12")
+        self.assertIsNotNone(stat)
+        self.assertGreater(stat["antal_lopp"], 0)
+        self.assertTrue(0 <= stat["fav_vinst"] <= 1)
+        for k in stat["kalibrering"]:
+            self.assertGreater(k["kvot"], 0)
+
+    def test_tom_databas(self):
+        con = historik.db(os.path.join(tempfile.mkdtemp(), "tom.sqlite"))
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=98), "V75")
+        self.assertIsNone(historik.liknande_stat(con, omg["lopp"][0]))
+
+    def test_ingen_lacka_fran_framtiden(self):
+        con = _hist_db(10)
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=97), "V75")
+        stat = historik.liknande_stat(con, omg["lopp"][0], None, "2026-11-01")
+        tidiga = con.execute("SELECT COUNT(*) FROM hist_lopp WHERE datum < '2026-11-01'").fetchone()[0]
+        self.assertLessEqual((stat or {}).get("antal_lopp", 0), tidiga)
+
+
+class TestKommandon(unittest.TestCase):
+    def test_demo(self):
+        with mock.patch("sys.stdout", new=io.StringIO()) as ut:
+            self.assertEqual(huvud.main(["demo"]), 0)
+        self.assertIn("Kostnad", ut.getvalue())
+        self.assertTrue(os.path.exists(os.path.join(os.environ["V75_UT"], "senaste.html")))
+
+    def test_analys_och_utvardera_med_mockad_atg(self):
+        raw = testdata.skapa_omgang(seed=21)
+        avgjord = testdata.skapa_omgang(seed=21, avgjord=True)
+
+        def falsk_spelomgang(sid, max_alder_sek=None):
+            return avgjord if falsk_spelomgang.avgjord else raw
+        falsk_spelomgang.avgjord = False
+        with mock.patch.object(atg, "spelomgang", falsk_spelomgang), \
+                mock.patch.object(atg, "start_detaljer", lambda lid, n, **k: testdata.skapa_start_detalj(n)), \
+                mock.patch("v75verktyg.vader.vader_for_lopp", lambda b, t: {"temp": 0.0, "nederbord_24h": 0}), \
+                mock.patch("sys.stdout", new=io.StringIO()):
+            self.assertEqual(huvud.main(["analys", "--spel-id", raw["id"]]), 0)
+            falsk_spelomgang.avgjord = True
+            with mock.patch("sys.stdout", new=io.StringIO()) as ut:
+                self.assertEqual(huvud.main(["utvardera", "--spel-id", raw["id"]]), 0)
+            self.assertIn("rätt", ut.getvalue())
+
+    def test_backtest(self):
+        con = historik.db()
+        for v in range(1, 16):
+            d = (dt.date(2026, 12, 12) - dt.timedelta(days=7 * v)).isoformat()
+            historik.spara_omgang(con, tolkning.tolka_omgang(testdata.skapa_omgang(d, seed=300 + v, avgjord=True), "V75"))
+        with mock.patch("sys.stdout", new=io.StringIO()) as ut:
+            self.assertEqual(huvud.main(["backtest"]), 0)
+        self.assertIn("Backtest", ut.getvalue())
+
+    def test_hamtfel_ger_snallt_fel(self):
+        def kasta(*a, **k):
+            raise atg.HamtningsFel("ATG nere")
+        with mock.patch.object(atg, "spelomgang", kasta), mock.patch("sys.stderr", new=io.StringIO()):
+            self.assertEqual(huvud.main(["analys", "--spel-id", "V75_x"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestNivaerOchInsats(unittest.TestCase):
+    def _analys(self, seed):
+        con = _hist_db(5)
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=seed), "V75")
+        analys, _, stats = huvud.analysera_omgang(omg, con, hamta_hastdata=False, hamta_vader=False)
+        return omg, analys, [s["signal"] for s in stats]
+
+    def test_alla_insatser_och_nivaer_haller_budget(self):
+        for seed in (1, 2, 3):
+            _, analys, sig = self._analys(seed)
+            for insats in rapport.INSATSER:
+                for niva in ("saker", "standard", "hog"):
+                    s = system.bygg_system(analys, niva, budget=insats, signaler=sig)
+                    self.assertLessEqual(s["kostnad"], insats + 1e-9, (insats, niva))
+                    self.assertLessEqual(s["rader"], system.max_rader(insats))
+
+    def test_saker_har_hogst_traffchans(self):
+        _, analys, sig = self._analys(4)
+        p = {n: system.bygg_system(analys, n, signaler=sig)["p_alla_ratt"] for n in ("saker", "standard", "hog")}
+        self.assertGreaterEqual(p["saker"] + 1e-12, p["standard"])
+        self.assertGreaterEqual(p["saker"] + 1e-12, p["hog"])
+
+    def test_hog_risk_ger_hogre_vardekvot(self):
+        _, analys, sig = self._analys(5)
+        s, h = (system.bygg_system(analys, n, signaler=sig) for n in ("saker", "hog"))
+        self.assertGreaterEqual(h["vardekvot"] + 1e-9, s["vardekvot"])
+
+    def test_skrall_signal(self):
+        hastar = [{"nr": i, "namn": f"H{i}", "p": p, "v_andel": a} for i, (p, a) in
+                  enumerate([(0.2, 0.4), (0.15, 0.3), (0.2, 0.06), (0.2, 0.05), (0.25, 0.19)], 1)]
+        self.assertEqual(system.lopp_signal(hastar)["typ"], "SKRÄLLCHANS")
+        sakert = [{"nr": 1, "namn": "F", "p": 0.7, "v_andel": 0.6}] + \
+                 [{"nr": i, "namn": "x", "p": 0.3 / 6, "v_andel": 0.4 / 6} for i in range(2, 8)]
+        self.assertEqual(system.lopp_signal(sakert)["typ"], "SPELA SÄKERT")
+
+    def test_skrallhast_alltid_med(self):
+        for seed in range(1, 12):
+            _, analys, sig = self._analys(seed)
+            for niva in ("standard", "hog"):
+                s = system.bygg_system(analys, niva, signaler=sig)
+                for valda, sg in zip(s["valda"], sig):
+                    if sg.get("typ") == "SKRÄLLCHANS" and sg.get("skrall_nr") is not None:
+                        self.assertIn(sg["skrall_nr"], valda)
+                        self.assertGreaterEqual(len(valda), 2)
+
+    def test_mer_pengar_aldrig_samre_chans(self):
+        _, analys, sig = self._analys(6)
+        forra = 0
+        for insats in rapport.INSATSER:
+            p = system.bygg_system(analys, "saker", budget=insats, signaler=sig)["p_alla_ratt"]
+            self.assertGreaterEqual(p + 1e-12, forra)
+            forra = p
+
+    def test_javascript_samma_som_python(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node saknas")
+        omg, analys, sig = self._analys(7)
+        meta = {"signaler": sig}
+        s0 = system.bygg_system(analys, "standard", signaler=sig)
+        sida = rapport.html_rapport(omg, s0, analys, [[] for _ in analys], meta)
+        data = sida.split('<script type="application/json" id="data">')[1].split("</script>")[0]
+        js = rapport.JS.split("function hojd()")[0]
+        fall = [(i, n) for i in (20, 100, 300) for n in ("saker", "standard", "hog")]
+        kod = ("const document={getElementById:()=>({textContent:" + json.dumps(data) + "})};"
+               "const localStorage={getItem:()=>null,setItem:()=>{}};" + js +
+               f"console.log(JSON.stringify({json.dumps(fall)}.map(([i,n])=>bygg(i,n).valda.map(v=>[...v].sort((a,b)=>a-b)))));")
+        ut = json.loads(subprocess.run([node, "-e", kod], capture_output=True, text=True, check=True).stdout)
+        # Python räknar med oavrundade sannolikheter; jämför med samma avrundning som rapporten
+        avrundad = [[{**h, "p": round(h["p"], 5), "v_andel": round(h["v_andel"], 5) if h.get("v_andel") is not None else None}
+                     for h in avd] for avd in analys]
+        for (insats, niva), js_val in zip(fall, ut):
+            py = system.bygg_system(avrundad, niva, budget=insats, signaler=sig)
+            self.assertEqual([sorted(v) for v in py["valda"]], js_val, (insats, niva))

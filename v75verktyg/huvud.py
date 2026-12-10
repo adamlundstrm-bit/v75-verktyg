@@ -1,0 +1,394 @@
+"""Kommandon: analys, historik, utvardera, backtest, synk, demo."""
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+
+from . import atg, config, historik, modell, rapport, supa, system as sysmod, tolkning, vader as vadermod
+
+
+def logg(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+# ---------- gemensamt ----------
+
+def _synka_historik_fran_supabase(con):
+    if not supa.aktiv():
+        return
+    try:
+        lokalt = historik.antal_lopp(con)
+        if lokalt > 0:
+            return
+        logg("Hämtar historik från Supabase …")
+        lopp = supa.hamta_alla("hist_lopp")
+        starter = supa.hamta_alla("hist_starter")
+        for r in lopp:
+            con.execute("INSERT OR REPLACE INTO hist_lopp VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(
+                r.get(k) for k in ["lopp_id", "spel_id", "spelform", "datum", "bana", "avd", "distans", "startmetod",
+                                   "underlag", "temp", "nederbord", "sport", "antal_startande", "vinnare_nr"]))
+        for r in starter:
+            con.execute("INSERT OR REPLACE INTO hist_starter VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", tuple(
+                (int(r.get(k)) if k == "struken" and r.get(k) is not None else r.get(k)) for k in
+                ["lopp_id", "nr", "namn", "spar", "tillagg", "odds", "slutodds", "v_andel", "plac", "kusk", "tranare", "struken"]))
+        con.commit()
+        logg(f"  {len(lopp)} lopp hämtade.")
+    except supa.SupabaseFel as e:
+        logg(f"Varning: kunde inte läsa historik från Supabase: {e}")
+
+
+def _pusha_historik(con, bara_spel=None):
+    if not supa.aktiv():
+        return
+    q_l, q_s, arg = "SELECT * FROM hist_lopp", "SELECT s.* FROM hist_starter s", []
+    if bara_spel:
+        q_l += " WHERE spel_id = ?"
+        q_s += " JOIN hist_lopp l USING(lopp_id) WHERE l.spel_id = ?"
+        arg = [bara_spel]
+    lopp = [dict(r) for r in con.execute(q_l, arg)]
+    starter = [dict(r) for r in con.execute(q_s, arg)]
+    for s in starter:
+        s["struken"] = bool(s["struken"])
+    supa.upsert("hist_lopp", lopp, "lopp_id")
+    supa.upsert("hist_starter", starter, "lopp_id,nr")
+    logg(f"Supabase: {len(lopp)} lopp / {len(starter)} starter synkade.")
+
+
+def analysera_omgang(omg, con, hamta_hastdata=True, hamta_vader=True, detalj_hamtare=None, vader_hamtare=None,
+                     fore_datum=None):
+    detalj_hamtare = detalj_hamtare or atg.start_detaljer
+    vader_hamtare = vader_hamtare or vadermod.vader_for_lopp
+    vader_cache, analys, summor, stats = {}, [], [], []
+    flera_banor = len({l["bana"] for l in omg["lopp"]}) > 1
+    for lopp in omg["lopp"]:
+        v = None
+        if hamta_vader:
+            if lopp["bana"] not in vader_cache:
+                try:
+                    vader_cache[lopp["bana"]] = vader_hamtare(lopp["bana"], lopp["starttid"] or omg["datum"])
+                except Exception as e:
+                    logg(f"  väder misslyckades ({lopp['bana']}): {e}")
+                    vader_cache[lopp["bana"]] = None
+            v = vader_cache[lopp["bana"]]
+        if hamta_hastdata and lopp.get("id"):
+            for h in lopp["hastar"]:
+                if h["struken"] or not h["nr"]:
+                    continue
+                try:
+                    h["historik"] = tolkning.tolka_historik(detalj_hamtare(lopp["id"], h["nr"]), fore_datum or omg["datum"])
+                except Exception as e:
+                    logg(f"  ingen historik för {h['namn']}: {e}")
+        hist = historik.liknande_stat(con, lopp, (v or {}).get("temp"), fore_datum or omg["datum"])
+        hastar = modell.analysera_lopp(lopp, v, hist)
+        analys.append(hastar)
+        summor.append(modell.lopp_sammanfattning(lopp, hastar, v, hist, visa_vader=flera_banor))
+        stats.append({"vader": v, "historik_lopp": (hist or {}).get("antal_lopp", 0),
+                      "historik_niva": (hist or {}).get("beskrivning"),
+                      "signal": sysmod.lopp_signal(hastar, hist)})
+    return analys, summor, stats
+
+
+def _meta(con, omg, stats, extra=""):
+    vtxt = ""
+    if len({l["bana"] for l in omg["lopp"]}) == 1 and stats:
+        vtxt = modell.vader_text(stats[0].get("vader"))
+    signaler = [s.get("signal") for s in stats]
+    rek_niva, rek_text = sysmod.rekommenderad_niva(signaler)
+    return {"vader_text": vtxt, "signaler": signaler, "rek_niva": rek_niva, "rekommendation": rek_text,
+            "historik_text": extra or f"Historiskt underlag: {historik.antal_lopp(con)} avgjorda lopp i databasen."}
+
+
+def _spara_forslag(omg, sys_, analys, summor, stats, html_txt):
+    os.makedirs(os.path.join(config.DATA_MAPP, "forslag"), exist_ok=True)
+    os.makedirs(config.UT_MAPP, exist_ok=True)
+    kort_analys = [[{k: h.get(k) for k in ("nr", "namn", "kusk", "spar", "odds", "v_andel", "p", "p_marknad",
+                                          "varde", "motivering")} for h in avd] for avd in analys]
+    post = {
+        "spel_id": omg["id"], "spelform": omg["spelform"], "datum": omg["datum"], "bana": omg["bana"],
+        "strategi": sys_["strategi"], "rader": sys_["rader"], "kostnad": sys_["kostnad"],
+        "system": sys_["valda"], "reserver": sys_["reserver"], "systemrad": sysmod.systemrad(sys_),
+        "p_alla_ratt": sys_["p_alla_ratt"], "vardekvot": sys_["vardekvot"],
+        "analys": kort_analys, "sammanfattning": summor, "forutsattningar": stats,
+        "skapad": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    sokvag = os.path.join(config.DATA_MAPP, "forslag", f"{omg['id']}.json")
+    with open(sokvag, "w", encoding="utf-8") as f:
+        json.dump(post, f, ensure_ascii=False, indent=1, default=str)
+    for namn in (f"{omg['id']}.html", "senaste.html"):
+        with open(os.path.join(config.UT_MAPP, namn), "w", encoding="utf-8") as f:
+            f.write(html_txt)
+    return post
+
+
+# ---------- kommandon ----------
+
+def cmd_analys(a):
+    spel_id = a.spel_id or atg.nasta_omgang(config.SPELFORM, dt.date.fromisoformat(a.datum) if a.datum else None)
+    logg(f"Analyserar {spel_id} …")
+    omg = tolkning.tolka_omgang(atg.spelomgang(spel_id, max_alder_sek=120), config.SPELFORM)
+    if len(omg["lopp"]) != config.ANTAL_LOPP:
+        logg(f"Varning: omgången har {len(omg['lopp'])} avdelningar (väntat {config.ANTAL_LOPP}).")
+    con = historik.db()
+    _synka_historik_fran_supabase(con)
+    if historik.antal_lopp(con) == 0:
+        logg("Tips: kör 'python v75.py historik' en gång så får analysen historiskt underlag.")
+    analys, summor, stats = analysera_omgang(omg, con, not a.snabb, not a.utan_vader)
+    signaler = [s["signal"] for s in stats]
+    strategi = a.strategi or sysmod.rekommenderad_niva(signaler)[0]
+    sys_ = sysmod.bygg_system(analys, strategi, budget=a.budget, signaler=signaler)
+    meta = _meta(con, omg, stats)
+    html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
+    post = _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
+    print(rapport.text_rapport(omg, sys_, analys, summor, meta))
+    logg(f"\nRapport:{os.path.join(config.UT_MAPP, 'senaste.html')}")
+    if a.supabase:
+        try:
+            supa.upsert("v75_forslag", [{**post, "html": html_txt}], "spel_id")
+            logg("Sparat i Supabase (v75_forslag).")
+        except supa.SupabaseFel as e:
+            logg(f"FEL Supabase: {e}")
+            return 2
+    return 0
+
+
+def cmd_historik(a):
+    former = [s.strip().upper() for s in a.spelformer.split(",")] if a.spelformer else None
+    historik.bygg_historik(a.veckor, former, not a.utan_vader, logg=logg)
+    if a.supabase:
+        _pusha_historik(historik.db())
+    return 0
+
+
+def _lasa_forslag(spel_id):
+    sokvag = os.path.join(config.DATA_MAPP, "forslag", f"{spel_id}.json")
+    if os.path.exists(sokvag):
+        with open(sokvag, encoding="utf-8") as f:
+            return json.load(f)
+    if supa.aktiv():
+        try:
+            r = supa._anrop("GET", "v75_forslag", None, None, {"spel_id": f"eq.{spel_id}", "select": "*"})
+            if r:
+                return r[0]
+        except supa.SupabaseFel as e:
+            logg(f"Supabase: {e}")
+    return None
+
+
+def _senaste_forslag_id():
+    mapp = os.path.join(config.DATA_MAPP, "forslag")
+    if os.path.isdir(mapp):
+        filer = sorted(f for f in os.listdir(mapp) if f.endswith(".json"))
+        if filer:
+            return filer[-1][:-5]
+    if supa.aktiv():
+        try:
+            r = supa._anrop("GET", "v75_forslag", None, None,
+                            {"select": "spel_id", "order": "datum.desc", "limit": "1", "utfall": "is.null"})
+            if r:
+                return r[0]["spel_id"]
+        except supa.SupabaseFel:
+            pass
+    return None
+
+
+def cmd_utvardera(a):
+    spel_id = a.spel_id or _senaste_forslag_id()
+    if not spel_id:
+        logg("Hittar inget sparat förslag att utvärdera.")
+        return 1
+    forslag = _lasa_forslag(spel_id)
+    omg = tolkning.tolka_omgang(atg.spelomgang(spel_id, max_alder_sek=60), spel_id.split("_")[0])
+    vinnare = [tolkning.vinnare(l) for l in omg["lopp"]]
+    if any(v is None for v in vinnare):
+        logg("Omgången är inte avgjord än.")
+        return 1
+    con = historik.db()
+    historik.spara_omgang(con, omg)
+    rad = " - ".join(map(str, vinnare))
+    print(f"Rätt rad {spel_id}: {rad}")
+    utfall = {"ratt_rad": vinnare}
+    if forslag:
+        ratt = sum(1 for v, valda in zip(vinnare, forslag["system"]) if v in valda)
+        print(f"Ditt system ({forslag['systemrad']}): {ratt} av {len(vinnare)} rätt")
+        for i, (v, valda) in enumerate(zip(vinnare, forslag["system"])):
+            if v not in valda:
+                print(f"  Miss avd {i + 1}: vinnare {v}, du hade {'-'.join(map(str, valda))}")
+        utfall["ratt"] = ratt
+    if a.supabase:
+        try:
+            _pusha_historik(con, spel_id)
+            if forslag:
+                supa.uppdatera("v75_forslag", "spel_id", spel_id, {"utfall": utfall, "ratt": utfall.get("ratt")})
+        except supa.SupabaseFel as e:
+            logg(f"FEL Supabase: {e}")
+            return 2
+    return 0
+
+
+def _lopp_fran_db(con, spel_id):
+    lopp = []
+    for l in con.execute("SELECT * FROM hist_lopp WHERE spel_id = ? ORDER BY avd", [spel_id]):
+        hastar = []
+        for s in con.execute("SELECT * FROM hist_starter WHERE lopp_id = ? ORDER BY nr", [l["lopp_id"]]):
+            hastar.append({
+                "nr": s["nr"], "namn": s["namn"], "struken": bool(s["struken"]),
+                "odds": s["slutodds"] or s["odds"], "v_andel": s["v_andel"], "spar": s["spar"],
+                "tillagg": s["tillagg"] or 0, "distans": l["distans"], "kusk": s["kusk"] or "",
+                "tranare": s["tranare"] or "", "barfota_fram": False, "barfota_bak": False,
+                "skor_andrad": False, "vagn": "", "vagn_andrad": False, "pengar": 0, "alder": None,
+                "stat_nu": {"starter": 0, "segrar": 0, "topp3": 0, "pengar": 0},
+                "stat_fg": {"starter": 0, "segrar": 0, "topp3": 0, "pengar": 0},
+                "rekord": None, "kusk_vinst": None, "tranare_vinst": None, "historik": [],
+                "resultat_plac": s["plac"], "slutodds": s["slutodds"],
+            })
+        lopp.append({"avd": l["avd"], "id": l["lopp_id"], "distans": l["distans"], "startmetod": l["startmetod"],
+                     "bana": l["bana"], "underlag": l["underlag"], "starttid": "", "sport": l["sport"],
+                     "hastar": hastar, "_vinnare": l["vinnare_nr"], "_temp": l["temp"], "_datum": l["datum"]})
+    return lopp
+
+
+def cmd_backtest(a):
+    """Testar modellen mot facit: bygger systemet så som det hade sett ut (med historik från
+    före varje omgång) och räknar rätt. Jämför mot ett system som bara följer folkets spel."""
+    con = historik.db()
+    _synka_historik_fran_supabase(con)
+    former = [s.strip().upper() for s in (a.spelformer or "V75,V85").split(",")]
+    spel = [r[0] for r in con.execute(
+        f"SELECT spel_id FROM hist_lopp WHERE spelform IN ({','.join('?' * len(former))}) "
+        f"GROUP BY spel_id HAVING COUNT(*) >= 5 ORDER BY MIN(datum)", former)]
+    if not spel:
+        logg("Ingen historik att testa på. Kör 'python v75.py historik --veckor 52' först.")
+        return 1
+    res = {"modell": [], "folket": []}
+    for sid in spel:
+        lopp = _lopp_fran_db(con, sid)
+        datum = lopp[0]["_datum"]
+        analys = []
+        for l in lopp:
+            hist = historik.liknande_stat(con, l, l["_temp"], datum)
+            analys.append(modell.analysera_lopp(l, {"temp": l["_temp"]} if l["_temp"] is not None else None, hist))
+        if any(not x for x in analys):
+            continue
+        vinnare = [l["_vinnare"] for l in lopp]
+        sig = [sysmod.lopp_signal(h) for h in analys]
+        s_mod = sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig)
+        folk = [[{**h, "p": (h["v_andel"] or 0.001)} for h in avd] for avd in analys]
+        s_folk = sysmod.bygg_system(folk, "saker", budget=a.budget)
+        for nyckel, s in (("modell", s_mod), ("folket", s_folk)):
+            ratt = sum(1 for v, valda in zip(vinnare, s["valda"]) if v in valda)
+            res[nyckel].append((sid, len(vinnare), ratt, s["p_alla_ratt"]))
+    print(f"Backtest på {len(res['modell'])} omgångar ({', '.join(former)}), insats {a.budget:.0f} kr, nivå {a.strategi}:")
+    for nyckel, lst in res.items():
+        if not lst:
+            continue
+        alla = sum(1 for _, n, r, _ in lst if r == n)
+        minus1 = sum(1 for _, n, r, _ in lst if r >= n - 1)
+        minus2 = sum(1 for _, n, r, _ in lst if r >= n - 2)
+        snitt = sum(r for _, _, r, _ in lst) / len(lst)
+        print(f"  {nyckel:<7} alla rätt {alla:>3}  | alla utom 1: {minus1:>3}  | alla utom 2: {minus2:>3}  | snitt rätt {snitt:.2f}")
+    print("Obs: historiska omgångar saknar formdata i backtesten, så den testar marknad + historik + spår.")
+    return 0
+
+
+def cmd_synk(a):
+    con = historik.db()
+    if a.riktning == "upp":
+        _pusha_historik(con)
+    else:
+        con.execute("DELETE FROM hist_starter")
+        con.execute("DELETE FROM hist_lopp")
+        con.commit()
+        _synka_historik_fran_supabase(con)
+    return 0
+
+
+def cmd_demo(a):
+    """Kör hela kedjan på påhittad data – visar hur det ser ut utan nätverk."""
+    from . import testdata
+    import tempfile
+    con = historik.db(os.path.join(tempfile.mkdtemp(), "demo.sqlite"))
+    for vecka in range(1, 41):
+        d = (dt.date(2026, 12, 12) - dt.timedelta(days=7 * vecka)).isoformat()
+        omg_h = tolkning.tolka_omgang(testdata.skapa_omgang(d, seed=vecka + 100, avgjord=True), "V75")
+        historik.spara_omgang(con, omg_h, {"Solvalla": {"temp": 2.0 - vecka % 9, "nederbord_24h": 1.0}})
+    omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=7), "V75")
+    omg["id"] = "DEMO_" + omg["id"]
+
+    def detalj(lopp_id, nr):
+        h = next(h for l in omg["lopp"] if l["id"] == lopp_id for h in l["hastar"] if h["nr"] == nr)
+        return testdata.skapa_start_detalj(hash((lopp_id, nr)) % 10_000, styrka=1 / (h["odds"] or 10))
+
+    analys, summor, stats = analysera_omgang(
+        omg, con, detalj_hamtare=detalj,
+        vader_hamtare=lambda b, t: {"temp": -2.5, "nederbord_24h": 3.1, "sno_24h": 0, "vind_ms": 4.0, "tung_bana_risk": False})
+    signaler = [s["signal"] for s in stats]
+    sys_ = sysmod.bygg_system(analys, a.strategi or sysmod.rekommenderad_niva(signaler)[0],
+                              budget=a.budget, signaler=signaler)
+    meta = _meta(con, omg, stats, "DEMO – påhittad data, inga riktiga hästar.")
+    html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
+    _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
+    print(rapport.text_rapport(omg, sys_, analys, summor, meta))
+    logg(f"\nDemo-rapport: {os.path.join(config.UT_MAPP, omg['id'] + '.html')}")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="v75", description="V75-analys: hämtar ATG-data, väder och historik och föreslår ett system på max 100 kr.")
+    sub = p.add_subparsers(dest="kommando", required=True)
+
+    an = sub.add_parser("analys", help="Analysera kommande omgång och bygg system")
+    an.add_argument("--spel-id", help="t.ex. V75_2026-12-12_15_5 (annars nästa omgång)")
+    an.add_argument("--datum", help="Leta omgång från detta datum (ÅÅÅÅ-MM-DD)")
+    an.add_argument("--strategi", "--niva", dest="strategi", choices=sysmod.STRATEGIER, default=None,
+                    help="saker / standard / hog (standard: den nivå analysen rekommenderar)")
+    an.add_argument("--budget", "--insats", dest="budget", type=float, default=config.BUDGET,
+                    help="Insats i kr för förslaget i terminalen (rapporten har rullista)")
+    an.add_argument("--snabb", action="store_true", help="Hoppa över hästarnas tidigare starter (snabbare)")
+    an.add_argument("--utan-vader", action="store_true")
+    an.add_argument("--supabase", action="store_true", help="Spara resultatet i Supabase")
+    an.set_defaults(fn=cmd_analys)
+
+    hi = sub.add_parser("historik", help="Bygg historisk databas av avgjorda omgångar")
+    hi.add_argument("--veckor", type=int, default=52)
+    hi.add_argument("--spelformer", help="t.ex. V75,V85,V64 (standard: alla jämförbara)")
+    hi.add_argument("--utan-vader", action="store_true")
+    hi.add_argument("--supabase", action="store_true")
+    hi.set_defaults(fn=cmd_historik)
+
+    ut = sub.add_parser("utvardera", help="Rätta förslaget mot facit och spara i historiken")
+    ut.add_argument("--spel-id")
+    ut.add_argument("--supabase", action="store_true")
+    ut.set_defaults(fn=cmd_utvardera)
+
+    bt = sub.add_parser("backtest", help="Testa modellen mot historiska omgångar")
+    bt.add_argument("--strategi", "--niva", dest="strategi", choices=sysmod.STRATEGIER, default="standard")
+    bt.add_argument("--budget", "--insats", dest="budget", type=float, default=config.BUDGET)
+    bt.add_argument("--spelformer", default="V75,V85")
+    bt.set_defaults(fn=cmd_backtest)
+
+    sy = sub.add_parser("synk", help="Synka historik med Supabase")
+    sy.add_argument("riktning", choices=["upp", "ner"])
+    sy.set_defaults(fn=cmd_synk)
+
+    de = sub.add_parser("demo", help="Kör med påhittad data (ingen nätverkstrafik)")
+    de.add_argument("--strategi", "--niva", dest="strategi", choices=sysmod.STRATEGIER, default=None)
+    de.add_argument("--budget", "--insats", dest="budget", type=float, default=config.BUDGET)
+    de.set_defaults(fn=cmd_demo)
+
+    a = p.parse_args(argv)
+    try:
+        return a.fn(a)
+    except atg.HamtningsFel as e:
+        logg(f"FEL: {e}")
+        return 2
+    except supa.SupabaseFel as e:
+        logg(f"FEL Supabase: {e}")
+        if "42501" in str(e) or "permission denied" in str(e):
+            logg("Lösning: kör behörighetsraderna (GRANT) längst ner i supabase/schema.sql i Supabase SQL Editor.")
+        elif " 401 " in str(e) or "Invalid API key" in str(e):
+            logg("Lösning: kontrollera att SUPABASE_SERVICE_KEY är secret/service_role-nyckeln.")
+        return 2
+    except KeyboardInterrupt:
+        logg("Avbrutet.")
+        return 130

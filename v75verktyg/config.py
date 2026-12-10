@@ -1,0 +1,38 @@
+"""Grundinställningar. Ändra här om ATG ändrar radpris eller du vill ha annan budget."""
+import math
+import os
+
+RADPRIS = 0.60          # kr per rad (V75 sedan 28 nov 2026)
+BUDGET = 100.0          # kr, får aldrig överskridas
+MAX_RADER = int(math.floor(BUDGET / RADPRIS + 1e-9))   # 166 rader = 99,60 kr
+
+SPELFORM = "V75"
+ANTAL_LOPP = 7
+
+ATG_BAS = "https://www.atg.se/services/racinginfo/v1/api"
+ANROP_PAUS_SEK = 1.0    # ATG:s data är öppen men ska inte hamras: max ~1 anrop/s
+TIMEOUT_SEK = 20
+CACHE_MAPP = os.environ.get("V75_CACHE", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache"))
+DATA_MAPP = os.environ.get("V75_DATA", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"))
+UT_MAPP = os.environ.get("V75_UT", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ut"))
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_NYCKEL = os.environ.get("SUPABASE_SERVICE_KEY", "")
+
+# Spelformer vars historik är jämförbar (samma typ av lopp, olika antal avdelningar)
+HISTORIK_SPELFORMER = ["V75", "V85", "V86", "V64", "V65", "GS75"]
+
+# Modellvikter (z-poäng inom loppet). Justeras automatiskt av underlaget (se modell.py).
+VIKTER = {
+    "form": 0.55,
+    "tid": 0.45,
+    "vinstandel": 0.35,
+    "kusk": 0.30,
+    "tranare": 0.15,
+    "spar": 0.35,
+    "tillagg": 0.30,
+    "skor": 0.20,
+    "klass": 0.25,
+}
+MODELL_STYRKA = 0.45    # hur mycket egen analys får flytta marknadens sannolikhet
+HISTORIK_STYRKA = 0.60  # hur mycket liknande historiska lopp får kalibrera marknaden

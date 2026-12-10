@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V75-förslag</title>
+<style>
+:root{--bg:#f6f5f2;--kort:#fff;--text:#1d1d1f;--svag:#6b6b70;--linje:#e4e2dc;--acc:#1f6f4a}
+@media (prefers-color-scheme:dark){:root{--bg:#121214;--kort:#1c1c1f;--text:#ececef;--svag:#9a9aa2;--linje:#2c2c31;--acc:#5cc28f}}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{max-width:720px;margin:0 auto;padding:12px 14px 0;display:flex;gap:8px;align-items:center}
+select{flex:1;font:inherit;padding:8px;border-radius:10px;border:1px solid var(--linje);background:var(--kort);color:var(--text)}
+#status{max-width:720px;margin:6px auto;padding:0 14px;color:var(--svag);font-size:13px}
+iframe{display:block;width:100%;border:0;min-height:80vh}
+</style>
+</head>
+<body>
+<header><select id="val" aria-label="Välj omgång"></select></header>
+<div id="status">Laddar …</div>
+<iframe id="rapport" title="Rapport" sandbox="allow-scripts"></iframe>
+<script>
+// Fyll i från Supabase → Project Settings → API (publishable/anon-nyckeln, ALDRIG secret/service_role)
+const SUPABASE_URL = "https://bcswidmnfuevpzuwkexu.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_tzfizFDoH7SWhTuoFUpMUQ_pZ09OZ2E";
+
+const status = document.getElementById("status");
+const val = document.getElementById("val");
+const ram = document.getElementById("rapport");
+let poster = [];
+
+async function hamta(sokvag) {
+  const svar = await fetch(`${SUPABASE_URL}/rest/v1/${sokvag}`, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
+  });
+  if (!svar.ok) throw new Error(`Supabase svarade ${svar.status}`);
+  return svar.json();
+}
+
+function visa(i) {
+  const p = poster[i];
+  if (!p) return;
+  ram.srcdoc = p.html || "<p>Ingen rapport sparad.</p>";
+  const utfall = p.ratt == null ? "ej avgjord" : `${p.ratt} rätt`;
+  status.textContent = `${p.systemrad} · ${Number(p.kostnad).toFixed(2).replace(".", ",")} kr · ${utfall}`;
+}
+
+// Rapporten skickar sin höjd hit (den körs isolerat i en sandlåda)
+window.addEventListener("message", (e) => {
+  if (e.source === ram.contentWindow && e.data && typeof e.data.v75hojd === "number") {
+    ram.style.height = Math.min(e.data.v75hojd + 40, 40000) + "px";
+  }
+});
+val.addEventListener("change", () => visa(val.selectedIndex));
+
+(async () => {
+  try {
+    poster = await hamta("v75_forslag?select=spel_id,datum,bana,systemrad,kostnad,ratt,html&order=datum.desc&limit=30");
+    if (!poster.length) { status.textContent = "Inga förslag ännu – kör analysen först."; return; }
+    for (const p of poster) {
+      const o = document.createElement("option");
+      o.textContent = `${p.datum} ${p.bana}${p.ratt == null ? "" : " · " + p.ratt + " rätt"}`;
+      val.appendChild(o);
+    }
+    visa(0);
+  } catch (e) {
+    status.textContent = "Kunde inte läsa från Supabase: " + e.message + ". Kontrollera URL och nyckel högst upp i filen.";
+  }
+})();
+</script>
+</body>
+</html>
