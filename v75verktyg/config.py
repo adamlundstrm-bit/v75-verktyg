@@ -43,7 +43,10 @@ VIKTER = {
     "oddsrorelse": 0.30,
 }
 NYA_FAKTORER = ["vila", "trend", "tranarform", "kuskform", "kuskbyte", "bana_distans", "oddsrorelse"]
-MODELL_STYRKA = 0.40    # hur mycket egen analys får flytta marknadens sannolikhet
+# Hur mycket egen analys får flytta marknadens sannolikhet.
+# 0.0 = följ marknaden. Kalibrering på 40 omgångar (315 lopp, dec 2026) visade att ingen faktor
+# slog slutoddsen; formfaktorerna visas därför bara som motivering. Kör `kalibrera` igen med mer data.
+MODELL_STYRKA = 0.0
 HISTORIK_STYRKA = 0.60  # hur mycket liknande historiska lopp får kalibrera marknaden
 
 
