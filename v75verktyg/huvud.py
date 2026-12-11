@@ -2,6 +2,7 @@
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import sys
 
@@ -55,8 +56,40 @@ def _pusha_historik(con, bara_spel=None):
     logg(f"Supabase: {len(lopp)} lopp / {len(starter)} starter synkade.")
 
 
+def bygg_kontext(con, datum, spel_id=None, fore_tid=None):
+    """Samlar det dagsform-faktorerna behöver: tränar-/kuskform, kuskandelar och tidigare oddsbild."""
+    andelar = historik.kusk_andelar(con, datum)
+    return {
+        "tranarform": historik.person_form(con, "tranare", datum, 30),
+        "kuskform": historik.person_form(con, "kusk", datum, 30),
+        "kusk_andel": lambda efternamn: andelar.get(efternamn),
+        "snapshot": historik.tidigaste_snapshot(con, spel_id, fore_tid) if (spel_id and fore_tid) else {},
+    }
+
+
+def _hamta_snapshots_fran_supabase(con, spel_id):
+    if not supa.aktiv():
+        return
+    try:
+        rader = supa._anrop("GET", "odds_snapshot", None, None,
+                            {"spel_id": f"eq.{spel_id}", "select": "spel_id,lopp_id,nr,tid,odds,v_andel"})
+        if rader:
+            historik.lagg_in_snapshots(con, rader)
+    except supa.SupabaseFel as e:
+        logg(f"Varning: kunde inte läsa oddsbilder från Supabase ({e}). Har du kört nya SQL-raderna i schema.sql?")
+
+
+def _spara_snapshot(con, omg, tid, till_supabase):
+    rader = historik.spara_snapshot(con, omg, tid)
+    if till_supabase and rader:
+        try:
+            supa.upsert("odds_snapshot", rader, "spel_id,lopp_id,nr,tid")
+        except supa.SupabaseFel as e:
+            logg(f"Varning: kunde inte spara oddsbild i Supabase ({e}). Kör nya SQL-raderna i schema.sql.")
+
+
 def analysera_omgang(omg, con, hamta_hastdata=True, hamta_vader=True, detalj_hamtare=None, vader_hamtare=None,
-                     fore_datum=None):
+                     fore_datum=None, kontext=None):
     detalj_hamtare = detalj_hamtare or atg.start_detaljer
     vader_hamtare = vader_hamtare or vadermod.vader_for_lopp
     vader_cache, analys, summor, stats = {}, [], [], []
@@ -80,7 +113,7 @@ def analysera_omgang(omg, con, hamta_hastdata=True, hamta_vader=True, detalj_ham
                 except Exception as e:
                     logg(f"  ingen historik för {h['namn']}: {e}")
         hist = historik.liknande_stat(con, lopp, (v or {}).get("temp"), fore_datum or omg["datum"])
-        hastar = modell.analysera_lopp(lopp, v, hist)
+        hastar = modell.analysera_lopp(lopp, v, hist, kontext, datum=fore_datum or omg["datum"])
         analys.append(hastar)
         summor.append(modell.lopp_sammanfattning(lopp, hastar, v, hist, visa_vader=flera_banor))
         stats.append({"vader": v, "historik_lopp": (hist or {}).get("antal_lopp", 0),
@@ -133,7 +166,14 @@ def cmd_analys(a):
     _synka_historik_fran_supabase(con)
     if historik.antal_lopp(con) == 0:
         logg("Tips: kör 'python v75.py historik' en gång så får analysen historiskt underlag.")
-    analys, summor, stats = analysera_omgang(omg, con, not a.snabb, not a.utan_vader)
+    nu = dt.datetime.now(dt.timezone.utc)
+    _hamta_snapshots_fran_supabase(con, omg["id"])
+    kontext = bygg_kontext(con, omg["datum"], omg["id"],
+                           (nu - dt.timedelta(minutes=90)).isoformat(timespec="seconds"))
+    if kontext["snapshot"]:
+        logg(f"Jämför odds mot bilden från {next(iter(kontext['snapshot'].values()))['tid'][:16]} (UTC).")
+    analys, summor, stats = analysera_omgang(omg, con, not a.snabb, not a.utan_vader, kontext=kontext)
+    _spara_snapshot(con, omg, nu.isoformat(timespec="seconds"), a.supabase)
     signaler = [s["signal"] for s in stats]
     strategi = a.strategi or sysmod.rekommenderad_niva(signaler)[0]
     sys_ = sysmod.bygg_system(analys, strategi, budget=a.budget, signaler=signaler)
@@ -141,7 +181,7 @@ def cmd_analys(a):
     html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
     post = _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
     print(rapport.text_rapport(omg, sys_, analys, summor, meta))
-    logg(f"\nRapport:{os.path.join(config.UT_MAPP, 'senaste.html')}")
+    logg(f"\nRapport: {os.path.join(config.UT_MAPP, 'senaste.html')}")
     if a.supabase:
         try:
             supa.upsert("v75_forslag", [{**post, "html": html_txt}], "spel_id")
@@ -248,46 +288,83 @@ def _lopp_fran_db(con, spel_id):
     return lopp
 
 
+def _logloss(analys, vinnare):
+    tot = n = 0
+    for hastar, v in zip(analys, vinnare):
+        p = next((h["p"] for h in hastar if h["nr"] == v), None)
+        if p is not None:
+            tot += -math.log(max(p, 1e-4))
+            n += 1
+    return tot, n
+
+
 def cmd_backtest(a):
-    """Testar modellen mot facit: bygger systemet så som det hade sett ut (med historik från
-    före varje omgång) och räknar rätt. Jämför mot ett system som bara följer folkets spel."""
+    """Testar modellen mot facit så som den hade sett ut före varje omgång (ingen framtida data).
+    Jämför tre varianter: bara marknaden, modellen utan dagsform och hela modellen,
+    samt ett system som bara följer folkets spel."""
     con = historik.db()
     _synka_historik_fran_supabase(con)
     former = [s.strip().upper() for s in (a.spelformer or "V75,V85").split(",")]
     spel = [r[0] for r in con.execute(
         f"SELECT spel_id FROM hist_lopp WHERE spelform IN ({','.join('?' * len(former))}) "
         f"GROUP BY spel_id HAVING COUNT(*) >= 5 ORDER BY MIN(datum)", former)]
+    if a.senaste:
+        spel = spel[-a.senaste:]
     if not spel:
         logg("Ingen historik att testa på. Kör 'python v75.py historik --veckor 52' först.")
         return 1
-    res = {"modell": [], "folket": []}
-    for sid in spel:
+    utan_nya = {k: (0.0 if k in config.NYA_FAKTORER else v) for k, v in config.VIKTER.items()}
+    bara_marknad = {k: 0.0 for k in config.VIKTER}
+    varianter = {"marknad": bara_marknad, "utan dagsform": utan_nya, "hela modellen": config.VIKTER}
+    res = {k: [] for k in list(varianter) + ["folket"]}
+    ll = {k: [0.0, 0] for k in varianter}
+    for nr_spel, sid in enumerate(spel, 1):
         lopp = _lopp_fran_db(con, sid)
         datum = lopp[0]["_datum"]
-        analys = []
-        for l in lopp:
-            hist = historik.liknande_stat(con, l, l["_temp"], datum)
-            analys.append(modell.analysera_lopp(l, {"temp": l["_temp"]} if l["_temp"] is not None else None, hist))
-        if any(not x for x in analys):
-            continue
+        if a.med_hastdata:
+            logg(f"  [{nr_spel}/{len(spel)}] hämtar hästdata för {sid} …")
+            for l in lopp:
+                for h in l["hastar"]:
+                    if h["struken"]:
+                        continue
+                    try:
+                        h["historik"] = tolkning.tolka_historik(atg.start_detaljer(l["id"], h["nr"], max_alder_sek=None), datum)
+                    except Exception:
+                        pass
+        kontext = bygg_kontext(con, datum)
         vinnare = [l["_vinnare"] for l in lopp]
-        sig = [sysmod.lopp_signal(h) for h in analys]
-        s_mod = sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig)
-        folk = [[{**h, "p": (h["v_andel"] or 0.001)} for h in avd] for avd in analys]
-        s_folk = sysmod.bygg_system(folk, "saker", budget=a.budget)
-        for nyckel, s in (("modell", s_mod), ("folket", s_folk)):
-            ratt = sum(1 for v, valda in zip(vinnare, s["valda"]) if v in valda)
-            res[nyckel].append((sid, len(vinnare), ratt, s["p_alla_ratt"]))
-    print(f"Backtest på {len(res['modell'])} omgångar ({', '.join(former)}), insats {a.budget:.0f} kr, nivå {a.strategi}:")
-    for nyckel, lst in res.items():
+        hist_per = [historik.liknande_stat(con, l, l["_temp"], datum) for l in lopp]
+        for namn_, vikter in varianter.items():
+            analys = [modell.analysera_lopp(l, {"temp": l["_temp"]} if l["_temp"] is not None else None, hi,
+                                            kontext, datum=datum, vikter_in=vikter) for l, hi in zip(lopp, hist_per)]
+            if any(not x for x in analys):
+                break
+            tot, n = _logloss(analys, vinnare)
+            ll[namn_][0] += tot
+            ll[namn_][1] += n
+            sig = [sysmod.lopp_signal(h) for h in analys]
+            s = sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig)
+            res[namn_].append((len(vinnare), sum(1 for v, valda in zip(vinnare, s["valda"]) if v in valda)))
+            if namn_ == "marknad":
+                folk = [[{**h, "p": (h["v_andel"] or 0.001)} for h in avd] for avd in analys]
+                sf = sysmod.bygg_system(folk, "saker", budget=a.budget)
+                res["folket"].append((len(vinnare), sum(1 for v, valda in zip(vinnare, sf["valda"]) if v in valda)))
+    print(f"Backtest på {len(res['folket'])} omgångar ({', '.join(former)}), insats {a.budget:.0f} kr, nivå {a.strategi}:")
+    for namn_, lst in res.items():
         if not lst:
             continue
-        alla = sum(1 for _, n, r, _ in lst if r == n)
-        minus1 = sum(1 for _, n, r, _ in lst if r >= n - 1)
-        minus2 = sum(1 for _, n, r, _ in lst if r >= n - 2)
-        snitt = sum(r for _, _, r, _ in lst) / len(lst)
-        print(f"  {nyckel:<7} alla rätt {alla:>3}  | alla utom 1: {minus1:>3}  | alla utom 2: {minus2:>3}  | snitt rätt {snitt:.2f}")
-    print("Obs: historiska omgångar saknar formdata i backtesten, så den testar marknad + historik + spår.")
+        alla = sum(1 for n, r in lst if r == n)
+        m1 = sum(1 for n, r in lst if r >= n - 1)
+        m2 = sum(1 for n, r in lst if r >= n - 2)
+        snitt = sum(r for _, r in lst) / len(lst)
+        extra = ""
+        if namn_ in ll and ll[namn_][1]:
+            extra = f" | träffsäkerhet (log-loss, lägre = bättre) {ll[namn_][0] / ll[namn_][1]:.4f}"
+        print(f"  {namn_:<14} alla rätt {alla:>3} | -1: {m1:>3} | -2: {m2:>3} | snitt rätt {snitt:.2f}{extra}")
+    if not a.med_hastdata:
+        print("Obs: utan --med-hastdata saknas hästarnas tidigare starter, så vila, formkurva, bana/distans och\n"
+              "kuskbyte kan inte testas. Tränar-/kuskform testas ändå. Kör t.ex.:\n"
+              "  python v75.py backtest --med-hastdata --senaste 12")
     return 0
 
 
@@ -320,7 +397,7 @@ def cmd_demo(a):
         return testdata.skapa_start_detalj(hash((lopp_id, nr)) % 10_000, styrka=1 / (h["odds"] or 10))
 
     analys, summor, stats = analysera_omgang(
-        omg, con, detalj_hamtare=detalj,
+        omg, con, detalj_hamtare=detalj, kontext=bygg_kontext(con, omg["datum"]),
         vader_hamtare=lambda b, t: {"temp": -2.5, "nederbord_24h": 3.1, "sno_24h": 0, "vind_ms": 4.0, "tung_bana_risk": False})
     signaler = [s["signal"] for s in stats]
     sys_ = sysmod.bygg_system(analys, a.strategi or sysmod.rekommenderad_niva(signaler)[0],
@@ -364,6 +441,9 @@ def main(argv=None):
     bt = sub.add_parser("backtest", help="Testa modellen mot historiska omgångar")
     bt.add_argument("--strategi", "--niva", dest="strategi", choices=sysmod.STRATEGIER, default="standard")
     bt.add_argument("--budget", "--insats", dest="budget", type=float, default=config.BUDGET)
+    bt.add_argument("--med-hastdata", action="store_true",
+                    help="Hämta hästarnas tidigare starter så att alla dagsformsfaktorer testas (långsamt, ~1 min/omgång)")
+    bt.add_argument("--senaste", type=int, default=0, help="Testa bara de N senaste omgångarna")
     bt.add_argument("--spelformer", default="V75,V85")
     bt.set_defaults(fn=cmd_backtest)
 

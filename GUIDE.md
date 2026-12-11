@@ -110,6 +110,18 @@ Sidan visar senaste förslaget och en lista över tidigare veckor med antal rät
 
 **Värdekvot** = systemets chans enligt modellen delat med chansen enligt folkets spel. Över 1 betyder att du har hästar som folket underskattar, vilket ger bättre utdelning när det sitter.
 
+**Dagsform (nytt):** varje häst bedöms också på
+- *vila och belastning* – 2–6 veckor sedan senaste start är bäst; lång paus eller tät belastning drar ner
+- *formkurva* – blir km-tiderna bättre eller sämre de senaste starterna
+- *tränar- och kuskform* – segrar senaste 30 dagarna
+- *kuskbyte* – byte till en bättre eller sämre kusk än förra starten
+- *bana och distans* – hästens egna resultat på banan och distansen
+- *oddsrörelser* – varje körning sparar en bild av oddsen; spelas en häst ner kraftigt under dagen syns det som "Spelas ner: odds 8,50 → 5,20"
+
+Oddsrörelser kräver tabellen `odds_snapshot`: kör tilläggsraderna längst ner i `supabase/schema.sql` i SQL Editor.
+
+**Testa om dagsformen hjälper:** `python v75.py backtest --med-hastdata --senaste 12` jämför bara marknaden, modellen utan dagsform och hela modellen (log-loss: lägre = träffsäkrare). Tar ungefär en minut per omgång.
+
 Vikterna finns i `v75verktyg/config.py`. Kör `backtest` efter en ändring för att se om det blev bättre.
 
 ---

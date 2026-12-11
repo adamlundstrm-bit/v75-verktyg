@@ -112,6 +112,7 @@ def skapa_start_detalj(rng_seed, styrka=0.1, fore=None):
             "start": {"postPosition": rng.randint(1, 12), "distance": 2140},
             "race": {"startMethod": rng.choice(["auto", "volte"])},
             "track": {"name": rng.choice(["Solvalla", "Åby", "Romme"])},
+            "driver": {"firstName": rng.choice(FORNAMN), "lastName": rng.choice(EFTERNAMN)},
             "odds": int(rng.uniform(150, 4000)),
         })
     return {"horse": {"results": {"records": rec}}}
