@@ -292,7 +292,7 @@ class TestNivaerOchInsats(unittest.TestCase):
         sida = rapport.html_rapport(omg, s0, analys, [[] for _ in analys], meta)
         data = sida.split('<script type="application/json" id="data">')[1].split("</script>")[0]
         js = rapport.JS.split("function hojd()")[0]
-        fall = [(i, n) for i in (20, 100, 300) for n in ("saker", "standard", "hog")]
+        fall = [(i, n) for i in (20, 100, 300, 1500, 5000) for n in ("saker", "standard", "hog")]
         kod = ("const document={getElementById:()=>({textContent:" + json.dumps(data) + "})};"
                "const localStorage={getItem:()=>null,setItem:()=>{}};" + js +
                f"console.log(JSON.stringify({json.dumps(fall)}.map(([i,n])=>bygg(i,n).valda.map(v=>[...v].sort((a,b)=>a-b)))));")

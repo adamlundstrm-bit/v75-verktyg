@@ -181,6 +181,9 @@ def cmd_analys(a):
     html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
     post = _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
     print(rapport.text_rapport(omg, sys_, analys, summor, meta))
+    if a.andelar and a.andelar > 1:
+        per = math.ceil(sys_["kostnad"] / a.andelar * 100) / 100
+        print(f"Andelsspel: {a.andelar} andelar à {per:.2f} kr (vid vinst får varje andel 1/{a.andelar})")
     logg(f"\nRapport: {os.path.join(config.UT_MAPP, 'senaste.html')}")
     if a.supabase:
         try:
@@ -451,6 +454,7 @@ def main(argv=None):
                     help="saker / standard / hog (standard: den nivå analysen rekommenderar)")
     an.add_argument("--budget", "--insats", dest="budget", type=float, default=config.BUDGET,
                     help="Insats i kr för förslaget i terminalen (rapporten har rullista)")
+    an.add_argument("--andelar", type=int, default=1, help="Dela systemet på N andelar (visar pris per andel)")
     an.add_argument("--snabb", action="store_true", help="Hoppa över hästarnas tidigare starter (snabbare)")
     an.add_argument("--utan-vader", action="store_true")
     an.add_argument("--supabase", action="store_true", help="Spara resultatet i Supabase")
