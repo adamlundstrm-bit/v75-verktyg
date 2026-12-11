@@ -84,3 +84,17 @@ grant select, insert, update, delete
   to service_role;
 grant select on public.v75_forslag to anon;
 grant select on public.v75_traffsakerhet to service_role;
+
+
+-- ===== Tillägg 2026-12-11: oddsbilder för oddsrörelser (dagsform) =====
+create table if not exists public.odds_snapshot (
+  spel_id  text,
+  lopp_id  text,
+  nr       integer,
+  tid      text,
+  odds     double precision,
+  v_andel  double precision,
+  primary key (spel_id, lopp_id, nr, tid)
+);
+alter table public.odds_snapshot enable row level security;
+grant select, insert, update, delete on public.odds_snapshot to service_role;

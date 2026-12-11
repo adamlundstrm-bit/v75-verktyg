@@ -54,6 +54,17 @@ def _historik_poster(detalj):
     return []
 
 
+def _kusk_namn(r):
+    for kandidat in (r.get("driver"), g(r, "start", "driver"), g(r, "start", "driverName"), r.get("driverName")):
+        if isinstance(kandidat, dict):
+            n = namn(kandidat)
+            if n:
+                return n
+        elif isinstance(kandidat, str) and kandidat.strip():
+            return kandidat.strip()
+    return ""
+
+
 def tolka_historik(detalj, fore_datum=None):
     ut = []
     for r in _historik_poster(detalj):
@@ -81,6 +92,7 @@ def tolka_historik(detalj, fore_datum=None):
             "spar": tal(g(r, "start", "postPosition") or r.get("postPosition")),
             "bana": g(r, "track", "name") or "",
             "odds": tal(r.get("odds")),
+            "kusk": _kusk_namn(r),
         })
     ut.sort(key=lambda x: x["datum"], reverse=True)
     return ut

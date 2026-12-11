@@ -295,3 +295,98 @@ class TestNivaerOchInsats(unittest.TestCase):
         for (insats, niva), js_val in zip(fall, ut):
             py = system.bygg_system(avrundad, niva, budget=insats, signaler=sig)
             self.assertEqual([sorted(v) for v in py["valda"]], js_val, (insats, niva))
+
+
+class TestDagsform(unittest.TestCase):
+    from v75verktyg import dagsform as df
+
+    def _hast(self, historik_poster, **extra):
+        h = {"nr": 1, "namn": "Test", "kusk": "Björn Goop", "kusk_vinst": 0.2, "tranare": "T A",
+             "distans": 2140, "odds": 4.0, "historik": historik_poster}
+        h.update(extra)
+        return h
+
+    def _post(self, datum, plac=1, kmtid=72.0, bana="Solvalla", distans=2140, kusk="Björn Goop"):
+        return {"datum": datum, "placering": plac, "kmtid": kmtid, "galopp": False, "diskad": False,
+                "startmetod": "auto", "distans": distans, "spar": 1, "bana": bana, "odds": 3.0, "kusk": kusk}
+
+    def test_vila(self):
+        h = self._hast([self._post("2026-11-20")])
+        v, dagar, st60 = self.df.vila(h, "2026-12-12")
+        self.assertEqual(dagar, 22)
+        self.assertGreater(v, 0)
+        h = self._hast([self._post("2026-06-01")])
+        v, dagar, _ = self.df.vila(h, "2026-12-12")
+        self.assertLess(v, 0)
+        self.assertIn("paus", self.df.vila_text(dagar, 1)[1])
+        self.assertEqual(self.df.vila(self._hast([]), "2026-12-12"), (None, None, None))
+
+    def test_framtida_starter_raknas_inte(self):
+        h = self._hast([self._post("2026-12-20"), self._post("2026-11-01")])
+        _, dagar, _ = self.df.vila(h, "2026-12-12")
+        self.assertEqual(dagar, 41)
+
+    def test_formkurva(self):
+        h = self._hast([self._post("2026-12-01", kmtid=71.0), self._post("2026-11-15", kmtid=71.4),
+                        self._post("2026-11-01", kmtid=72.6), self._post("2026-10-15", kmtid=72.8)])
+        self.assertAlmostEqual(self.df.formkurva(h), 1.5, places=2)
+        self.assertIsNone(self.df.formkurva(self._hast([self._post("2026-12-01")])))
+
+    def test_kuskbyte(self):
+        andelar = {"goop": 0.20, "svensson": 0.05}.get
+        h = self._hast([self._post("2026-12-01", kusk="K. Svensson")])
+        v, forra = self.df.kuskbyte(h, andelar)
+        self.assertGreater(v, 0.4)
+        h = self._hast([self._post("2026-12-01", kusk="B. Goop")])
+        self.assertEqual(self.df.kuskbyte(h, andelar)[0], 0.0)
+
+    def test_bana_distans(self):
+        poster = [self._post(f"2026-1{m}-01", plac=1) for m in (0, 1)] + [self._post("2026-09-01", plac=0, bana="Åby", distans=1640)]
+        h = self._hast(poster)
+        v, pa_bana, pa_dist, klass = self.df.bana_distans(h, {"bana": "Solvalla", "distans": 2140})
+        self.assertEqual(len(pa_bana), 2)
+        self.assertEqual(klass, "medel")
+        plus, _ = self.df.bana_distans_text({"bana": "Solvalla"}, pa_bana, pa_dist, klass)
+        self.assertTrue(any("Solvalla" in t for t in plus))
+
+    def test_oddsrorelse(self):
+        import math as m
+        self.assertAlmostEqual(self.df.oddsrorelse(0.3, 0.2), m.log(1.5))
+        plus, minus = self.df.oddsrorelse_text(m.log(1.5), 8.0, 5.2, "2026-12-12T07:30:00+00:00")
+        self.assertIn("Spelas ner", plus)
+        self.assertIsNone(self.df.oddsrorelse(None, 0.2))
+
+    def test_person_form_och_snapshot(self):
+        con = _hist_db(6)
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=401), "V75")
+        form = historik.person_form(con, "tranare", "2026-12-12", 60)
+        self.assertTrue(form)
+        for st, se in form.values():
+            self.assertLessEqual(se, st)
+        historik.spara_snapshot(con, omg, "2026-12-12T07:30:00+00:00")
+        snap = historik.tidigaste_snapshot(con, omg["id"], "2026-12-12T12:00:00+00:00")
+        self.assertTrue(snap)
+        self.assertEqual(historik.tidigaste_snapshot(con, omg["id"], "2026-12-12T07:00:00+00:00"), {})
+        # spelas ner: dubbla oddsen bakåt för en häst -> positiv rörelse och text
+        lopp = omg["lopp"][0]
+        nr = next(h["nr"] for h in lopp["hastar"] if not h["struken"])
+        nyckel = (lopp["id"], nr)
+        snap[nyckel] = {**snap[nyckel], "p": snap[nyckel]["p"] / 2, "odds": (snap[nyckel]["odds"] or 5) * 2}
+        kont = huvud.bygg_kontext(con, "2026-12-12")
+        kont["snapshot"] = snap
+        res = modell.analysera_lopp(lopp, None, None, kont, datum="2026-12-12")
+        hast = next(h for h in res if h["nr"] == nr)
+        self.assertGreater(hast["dagsform"]["oddsrorelse"], 0.5)
+        self.assertTrue(any("Spelas ner" in t for t in hast["motivering"]["plus"]))
+
+    def test_backtest_varianter(self):
+        con = historik.db()
+        for v in range(1, 8):
+            d = (dt.date(2026, 12, 12) - dt.timedelta(days=7 * v)).isoformat()
+            historik.spara_omgang(con, tolkning.tolka_omgang(testdata.skapa_omgang(d, seed=600 + v, avgjord=True), "V75"))
+        with mock.patch.object(atg, "start_detaljer", lambda lid, n, **k: testdata.skapa_start_detalj(n)), \
+                mock.patch("sys.stdout", new=io.StringIO()) as ut, mock.patch("sys.stderr", new=io.StringIO()):
+            self.assertEqual(huvud.main(["backtest", "--med-hastdata", "--senaste", "3"]), 0)
+        txt = ut.getvalue()
+        for namn in ("marknad", "utan dagsform", "hela modellen", "folket", "log-loss"):
+            self.assertIn(namn, txt)

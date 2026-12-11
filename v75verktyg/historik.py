@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS hist_starter (
   v_andel REAL, plac INTEGER, kusk TEXT, tranare TEXT, struken INTEGER,
   PRIMARY KEY (lopp_id, nr)
 );
+CREATE TABLE IF NOT EXISTS odds_snapshot (
+  spel_id TEXT, lopp_id TEXT, nr INTEGER, tid TEXT, odds REAL, v_andel REAL,
+  PRIMARY KEY (spel_id, lopp_id, nr, tid)
+);
 CREATE INDEX IF NOT EXISTS ix_lopp_bana ON hist_lopp(bana, startmetod);
 CREATE INDEX IF NOT EXISTS ix_lopp_datum ON hist_lopp(datum);
 """
@@ -232,3 +236,75 @@ def kalibrera(p, stat):
 
 def antal_lopp(con):
     return con.execute("SELECT COUNT(*) FROM hist_lopp").fetchone()[0]
+
+
+# ---------- tränar-/kuskform och kuskandelar ----------
+
+def person_form(con, kolumn, datum, dagar=30):
+    """{namn: (starter, segrar)} för kusk eller tränare de senaste `dagar` dagarna före datum."""
+    if kolumn not in ("kusk", "tranare"):
+        raise ValueError(kolumn)
+    try:
+        slut = dt.date.fromisoformat(str(datum)[:10])
+    except (TypeError, ValueError):
+        return {}
+    start = (slut - dt.timedelta(days=dagar)).isoformat()
+    rader = con.execute(
+        f"SELECT s.{kolumn} AS namn, COUNT(*) AS st, SUM(CASE WHEN s.nr = l.vinnare_nr THEN 1 ELSE 0 END) AS se "
+        f"FROM hist_starter s JOIN hist_lopp l USING(lopp_id) "
+        f"WHERE s.struken = 0 AND l.datum >= ? AND l.datum < ? AND s.{kolumn} <> '' GROUP BY s.{kolumn}",
+        [start, slut.isoformat()]).fetchall()
+    return {r["namn"]: (int(r["st"]), int(r["se"] or 0)) for r in rader}
+
+
+def kusk_andelar(con, datum, dagar=365):
+    """{efternamn: vinstandel} för kuskar, utjämnad. Används för att bedöma kuskbyten."""
+    form = person_form(con, "kusk", datum, dagar)
+    per_efternamn = {}
+    for namn_, (st, se) in form.items():
+        e = str(namn_).replace(".", " ").split()[-1].lower() if str(namn_).split() else ""
+        if not e:
+            continue
+        a, b = per_efternamn.get(e, (0, 0))
+        per_efternamn[e] = (a + st, b + se)
+    return {e: (se + 3.0) / (st + 30.0) for e, (st, se) in per_efternamn.items() if st >= 10}
+
+
+# ---------- oddsbilder (för oddsrörelser under dagen) ----------
+
+def spara_snapshot(con, omg, tid):
+    rader = []
+    for lopp in omg["lopp"]:
+        for h in lopp["hastar"]:
+            if h["struken"] or not lopp.get("id"):
+                continue
+            if h.get("odds") is None and h.get("v_andel") is None:
+                continue
+            rader.append((omg["id"], lopp["id"], h["nr"], tid, h.get("odds"), h.get("v_andel")))
+    con.executemany("INSERT OR REPLACE INTO odds_snapshot VALUES (?,?,?,?,?,?)", rader)
+    con.commit()
+    return [dict(zip(("spel_id", "lopp_id", "nr", "tid", "odds", "v_andel"), r)) for r in rader]
+
+
+def lagg_in_snapshots(con, rader):
+    con.executemany("INSERT OR REPLACE INTO odds_snapshot VALUES (?,?,?,?,?,?)",
+                    [(r["spel_id"], r["lopp_id"], r["nr"], r["tid"], r.get("odds"), r.get("v_andel")) for r in rader])
+    con.commit()
+
+
+def tidigaste_snapshot(con, spel_id, fore_tid):
+    """{(lopp_id, nr): {'odds','v_andel','p','tid'}} från den tidigaste bilden före fore_tid.
+    p = marknadens vinstchans då (normaliserad inom loppet)."""
+    rad = con.execute("SELECT MIN(tid) FROM odds_snapshot WHERE spel_id = ? AND tid < ?", [spel_id, fore_tid]).fetchone()
+    if not rad or not rad[0]:
+        return {}
+    tid = rad[0]
+    per_lopp = {}
+    for r in con.execute("SELECT * FROM odds_snapshot WHERE spel_id = ? AND tid = ?", [spel_id, tid]):
+        per_lopp.setdefault(r["lopp_id"], []).append(r)
+    ut = {}
+    for lid, hs in per_lopp.items():
+        q = _marknad([h["odds"] for h in hs], [h["v_andel"] for h in hs])
+        for h, p in zip(hs, q or [None] * len(hs)):
+            ut[(lid, h["nr"])] = {"odds": h["odds"], "v_andel": h["v_andel"], "p": p, "tid": tid}
+    return ut

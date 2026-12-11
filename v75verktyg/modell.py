@@ -2,7 +2,7 @@
 import math
 import statistics
 
-from . import config, historik, vader as vadermod
+from . import config, dagsform, historik, vader as vadermod
 
 FORM_POANG = {1: 1.0, 2: 0.65, 3: 0.45, 4: 0.25, 5: 0.15}
 FORM_VIKT = [1.0, 0.8, 0.6, 0.45, 0.35]
@@ -64,8 +64,9 @@ def _vinstandel(h):
     return (st["segrar"] + 0.5 * fg["segrar"] + 1) / (starter + 8)
 
 
-def analysera_lopp(lopp, vader=None, hist=None):
-    """Returnerar lista med aktiva hästar berikade med sannolikheter och motivering."""
+def analysera_lopp(lopp, vader=None, hist=None, kontext=None, datum=None, vikter_in=None):
+    """Returnerar lista med aktiva hästar berikade med sannolikheter och motivering.
+    kontext: tränar-/kuskform, kuskandelar och oddsbilder (se huvud.bygg_kontext)."""
     aktiva = [h for h in lopp["hastar"] if not h["struken"] and h["nr"] > 0]
     if not aktiva:
         return []
@@ -85,7 +86,7 @@ def analysera_lopp(lopp, vader=None, hist=None):
     # 3. Egen analys
     tung = (lopp.get("underlag") in ("tung", "vinterbana", "mjuk", "blöt")) or bool(vader and vader.get("tung_bana_risk"))
     kallt = bool(vader and vader.get("temp") is not None and vader["temp"] <= -3)
-    vikter = dict(config.VIKTER)
+    vikter = dict(vikter_in or config.VIKTER)
     if tung:
         vikter["tid"] *= 0.5
         vikter["form"] *= 1.15
@@ -129,8 +130,13 @@ def analysera_lopp(lopp, vader=None, hist=None):
         "skor": [skor_varde(h) for h in aktiva],
         "klass": [math.log1p(h["pengar"]) if h["pengar"] else None for h in aktiva],
     }
+    # Dagsform: vila, formkurva, tränar-/kuskform, kuskbyte, bana/distans, oddsrörelse
+    datum = datum or (lopp.get("starttid") or "")[:10] or None
+    dform = [dagsform.berakna({**h, "_p_marknad": q[i]}, lopp, datum, kontext) for i, h in enumerate(aktiva)]
+    for k in ("vila", "trend", "tranarform", "kuskform", "kuskbyte", "bana_distans", "oddsrorelse"):
+        ra[k] = [d["varden"][k] for d in dform]
     z = {k: _z(v) for k, v in ra.items()}
-    poang = [sum(vikter[k] * z[k][i] for k in vikter) for i in range(n)]
+    poang = [sum(vikter.get(k, 0.0) * z[k][i] for k in z) for i in range(n)]
 
     # 4. Slå ihop: log p = log(kalibrerad marknad) + styrka * egen poäng
     # Skydd: egen analys får högst ~2,5x upp eller ner mot marknaden (dålig data ska inte ge extremval)
@@ -143,6 +149,7 @@ def analysera_lopp(lopp, vader=None, hist=None):
     ut = []
     for i, h in enumerate(aktiva):
         mot = _motivering(h, i, z, ra, lopp, hist, spar_varde(h))
+        mot = {"plus": (mot["plus"] + dform[i]["plus"])[:7], "minus": (mot["minus"] + dform[i]["minus"])[:4]}
         andel = h["v_andel"]
         ut.append({
             **h,
@@ -153,6 +160,7 @@ def analysera_lopp(lopp, vader=None, hist=None):
             "varde": (pslut[i] / andel) if andel and andel > 0.002 else None,
             "motivering": mot,
             "basta_tid": _basta_tid(h, lopp["startmetod"]),
+            "dagsform": {k: dform[i]["varden"][k] for k in dform[i]["varden"]} | dform[i]["fakta"],
         })
     ut.sort(key=lambda x: x["p"], reverse=True)
     for r in ut:

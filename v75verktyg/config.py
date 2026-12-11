@@ -33,6 +33,15 @@ VIKTER = {
     "tillagg": 0.30,
     "skor": 0.20,
     "klass": 0.25,
+    # dagsform (dagsform.py)
+    "vila": 0.20,
+    "trend": 0.25,
+    "tranarform": 0.20,
+    "kuskform": 0.10,
+    "kuskbyte": 0.15,
+    "bana_distans": 0.20,
+    "oddsrorelse": 0.30,
 }
-MODELL_STYRKA = 0.45    # hur mycket egen analys får flytta marknadens sannolikhet
+NYA_FAKTORER = ["vila", "trend", "tranarform", "kuskform", "kuskbyte", "bana_distans", "oddsrorelse"]
+MODELL_STYRKA = 0.40    # hur mycket egen analys får flytta marknadens sannolikhet
 HISTORIK_STYRKA = 0.60  # hur mycket liknande historiska lopp får kalibrera marknaden

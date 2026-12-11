@@ -2,7 +2,8 @@ name: V75
 
 on:
   schedule:
-    - cron: "30 7 * * 6"    # lör 08:30 svensk vintertid: första förslag
+    - cron: "30 7 * * 6"    # lör 08:30 svensk vintertid: första förslag + första oddsbild
+    - cron: "30 9 * * 6"    # lör 10:30: ny oddsbild (för oddsrörelser)
     - cron: "15 12 * * 6"   # lör 13:15: uppdaterat med senaste odds och spelprocent
     - cron: "0 20 * * 6"    # lör 21:00: rätta mot facit
     - cron: "0 3 * * 1"     # mån 04:00: fyll på historiken med veckans lopp
