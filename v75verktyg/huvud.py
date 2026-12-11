@@ -368,6 +368,36 @@ def cmd_backtest(a):
     return 0
 
 
+def cmd_kalibrera(a):
+    from . import kalibrera as kal
+    con = historik.db()
+    _synka_historik_fran_supabase(con)
+    former = [s.strip().upper() for s in (a.spelformer or "V75,V85").split(",")]
+    spel = [r[0] for r in con.execute(
+        f"SELECT spel_id FROM hist_lopp WHERE spelform IN ({','.join('?' * len(former))}) "
+        f"GROUP BY spel_id HAVING COUNT(*) >= 5 ORDER BY MIN(datum)", former)]
+    if a.senaste:
+        spel = spel[-a.senaste:]
+    if len(spel) < 6:
+        logg("För få omgångar i historiken (minst 6 behövs, gärna 30+). Kör 'python v75.py historik --veckor 52'.")
+        return 1
+    logg(f"Förbereder {len(spel)} omgångar …")
+    data = kal.forbered(con, spel, _lopp_fran_db, bygg_kontext, a.med_hastdata, logg)
+    rapp = kal.kor(data, logg)
+    print(kal.skriv_rapport(rapp))
+    if a.spara:
+        if not rapp["rekommendera"] and not a.tvinga:
+            logg("Sparar inte: ingen säker förbättring. Lägg till --tvinga om du ändå vill spara.")
+            return 0
+        with open(config.VIKTER_FIL, "w", encoding="utf-8") as f:
+            json.dump({"vikter": rapp["nya_vikter"], "styrka": rapp["ny_styrka"],
+                       "skapad": dt.datetime.now().isoformat(timespec="seconds"),
+                       "underlag": {"omgangar": rapp["omgangar"], "lopp": rapp["lopp"], "test": rapp["test"]}},
+                      f, ensure_ascii=False, indent=1)
+        logg(f"Sparat: {config.VIKTER_FIL}. Ladda upp filen till GitHub så används vikterna även på lördagarna.")
+    return 0
+
+
 def cmd_synk(a):
     con = historik.db()
     if a.riktning == "upp":
@@ -446,6 +476,14 @@ def main(argv=None):
     bt.add_argument("--senaste", type=int, default=0, help="Testa bara de N senaste omgångarna")
     bt.add_argument("--spelformer", default="V75,V85")
     bt.set_defaults(fn=cmd_backtest)
+
+    ka = sub.add_parser("kalibrera", help="Testa varje faktor och ta fram vikter från facit (träning/test)")
+    ka.add_argument("--med-hastdata", action="store_true", help="Ta med hästarnas tidigare starter (krävs för dagsform)")
+    ka.add_argument("--senaste", type=int, default=0)
+    ka.add_argument("--spelformer", default="V75,V85")
+    ka.add_argument("--spara", action="store_true", help="Spara föreslagna vikter i v75verktyg/vikter.json")
+    ka.add_argument("--tvinga", action="store_true", help="Spara även om förbättringen är osäker")
+    ka.set_defaults(fn=cmd_kalibrera)
 
     sy = sub.add_parser("synk", help="Synka historik med Supabase")
     sy.add_argument("riktning", choices=["upp", "ner"])

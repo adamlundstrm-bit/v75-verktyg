@@ -45,3 +45,16 @@ VIKTER = {
 NYA_FAKTORER = ["vila", "trend", "tranarform", "kuskform", "kuskbyte", "bana_distans", "oddsrorelse"]
 MODELL_STYRKA = 0.40    # hur mycket egen analys får flytta marknadens sannolikhet
 HISTORIK_STYRKA = 0.60  # hur mycket liknande historiska lopp får kalibrera marknaden
+
+
+# Vikter framtagna med "python v75.py kalibrera --spara" ersätter standardvikterna ovan
+VIKTER_FIL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vikter.json")
+if os.path.exists(VIKTER_FIL):
+    try:
+        import json as _json
+        with open(VIKTER_FIL, encoding="utf-8") as _f:
+            _sparat = _json.load(_f)
+        VIKTER.update({k: float(v) for k, v in _sparat.get("vikter", {}).items() if k in VIKTER})
+        MODELL_STYRKA = float(_sparat.get("styrka", MODELL_STYRKA))
+    except (OSError, ValueError, TypeError):
+        pass

@@ -2,6 +2,7 @@
 import copy
 import datetime as dt
 import io
+import math
 import json
 import os
 import sys
@@ -390,3 +391,49 @@ class TestDagsform(unittest.TestCase):
         txt = ut.getvalue()
         for namn in ("marknad", "utan dagsform", "hela modellen", "folket", "log-loss"):
             self.assertIn(namn, txt)
+
+
+class TestKalibrera(unittest.TestCase):
+    def test_samma_sannolikhet_som_analysen(self):
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=701), "V75")
+        for l in omg["lopp"]:
+            res = modell.analysera_lopp(l)
+            p, _ = modell.slutlig_sannolikhet([h["p_kalibrerad"] for h in res], [h["_z"] for h in res],
+                                              config.VIKTER, config.MODELL_STYRKA, res[0]["_tung"])
+            for h, pp in zip(res, p):
+                self.assertAlmostEqual(h["p"], pp, places=12)
+
+    def test_kalibrera_kommando(self):
+        con = historik.db()
+        for v in range(1, 15):
+            d = (dt.date(2026, 12, 12) - dt.timedelta(days=7 * v)).isoformat()
+            historik.spara_omgang(con, tolkning.tolka_omgang(testdata.skapa_omgang(d, seed=800 + v, avgjord=True), "V75"))
+        with mock.patch.object(atg, "start_detaljer", lambda lid, n, **k: testdata.skapa_start_detalj(n)), \
+                mock.patch("sys.stdout", new=io.StringIO()) as ut, mock.patch("sys.stderr", new=io.StringIO()):
+            self.assertEqual(huvud.main(["kalibrera", "--med-hastdata", "--senaste", "10"]), 0)
+        txt = ut.getvalue()
+        for ord_ in ("Faktortest", "Testhalvan", "SLUTSATS", "Spår", "Oddsrörelser"):
+            self.assertIn(ord_, txt)
+
+    def test_anpassning_hittar_verklig_signal(self):
+        """Syntetisk data där en faktor faktiskt avgör: anpassningen ska ge den vikt och slå marknaden på test."""
+        import random
+        from v75verktyg import kalibrera as kal
+        rng = random.Random(5)
+        omgangar = []
+        for _ in range(60):
+            omg = []
+            for _ in range(7):
+                n = 10
+                zs = [rng.gauss(0, 1) for _ in range(n)]
+                sann = [math.exp(0.6 * z) for z in zs]
+                tot = sum(sann)
+                sann = [s / tot for s in sann]
+                vin = rng.choices(range(n), weights=sann)[0]
+                omg.append({"qk": [1 / n] * n, "q": [1 / n] * n, "tung": False, "vinnare": vin,
+                            "z": [{**{k: 0.0 for k in config.VIKTER}, "trend": z} for z in zs]})
+            omgangar.append(omg)
+        with mock.patch.object(config, "VIKTER", {k: 0.0 for k in config.VIKTER}):
+            r = kal.kor(omgangar, logg=lambda *a: None)
+        self.assertGreater(r["nya_vikter"]["trend"], 0.2)
+        self.assertLess(r["test"]["ny"], r["test"]["marknad"])
