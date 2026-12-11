@@ -13,7 +13,7 @@ import statistics
 from . import config, historik, modell, tolkning, atg
 
 RUTNAT = [0.0, 0.05, 0.10, 0.20, 0.30, 0.45, 0.60, 0.80]
-STYRKOR = [0.20, 0.30, 0.40, 0.50, 0.60]
+STYRKOR = [0.0, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60]
 STRAFF = 0.002
 
 NAMN = {
@@ -87,7 +87,7 @@ def skillnad(a, b):
 
 def anpassa(traning, start_vikter, start_styrka, logg=print):
     vikter = dict(start_vikter)
-    styrka = start_styrka
+    styrka = start_styrka or 0.30   # med styrka 0 syns inga vikter, så sökningen börjar på 0.30
 
     def mal(v, s):
         return medel(lista_ll(traning, v, s)) + STRAFF * sum(x * x for x in v.values())

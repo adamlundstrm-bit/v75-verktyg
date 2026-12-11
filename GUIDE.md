@@ -122,6 +122,8 @@ Oddsrörelser kräver tabellen `odds_snapshot`: kör tilläggsraderna längst ne
 
 **Testa om dagsformen hjälper:** `python v75.py backtest --med-hastdata --senaste 12` jämför bara marknaden, modellen utan dagsform och hela modellen (log-loss: lägre = träffsäkrare). Tar ungefär en minut per omgång.
 
+**Resultat hittills (dec 2026, 40 omgångar/315 lopp):** ingen av formfaktorerna slog slutoddsen. Modellen följer därför marknaden (`MODELL_STYRKA = 0.0` i `config.py`), och faktorerna visas som motivering. Verktygets fördel ligger i att jämföra vinnaroddsen med V75-folkets spelprocent och bygga systemet därefter. Kör `kalibrera` igen när mer data samlats, särskilt när några veckors oddsbilder finns för oddsrörelserna.
+
 **Låt facit bestämma vikterna:** `python v75.py kalibrera --med-hastdata --senaste 40` testar varje faktor för sig och tar fram nya vikter på halva omgångarna, och kontrollerar dem sedan på den andra halvan, som modellen inte sett. Visar testet en säker förbättring sparar du med `--spara`. Då skapas `v75verktyg/vikter.json`, som du laddar upp till GitHub så att lördagskörningarna använder vikterna.
 
 Vikterna finns i `v75verktyg/config.py`. Kör `backtest` efter en ändring för att se om det blev bättre.

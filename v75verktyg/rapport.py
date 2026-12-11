@@ -174,7 +174,16 @@ function bygg(insats, niva) {
     }
     minsta.push(Math.min(mn, lst.length));
   }
-  if (minsta.reduce((a, b) => a * b, 1) > tak) minsta = minsta.map(() => 1);
+  // Ryms inte alla skrällar: släpp kravet för loppet med lägst skrällchans, ett i taget
+  while (minsta.reduce((a, b) => a * b, 1) > tak) {
+    let svagast = -1;
+    minsta.forEach((m, i) => {
+      if (m <= 1) return;
+      const c = D.avd[i].signal.skrall_chans || 0, cs = svagast < 0 ? Infinity : (D.avd[svagast].signal.skrall_chans || 0);
+      if (svagast < 0 || c < cs || (c === cs && m > minsta[svagast])) svagast = i;
+    });
+    minsta[svagast] = 1;
+  }
   const k = listor.length;
   const maxRest = new Array(k + 1).fill(0);
   for (let i = k - 1; i >= 0; i--) maxRest[i] = maxRest[i + 1] + Math.max(...mal[i].slice(minsta[i] - 1));
@@ -312,7 +321,7 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
   <div class="svag" id="meta" style="margin-top:8px"></div>
 </section>
 <div id="avdelningar"></div>
-<footer>Chans = modellens vinstchans (marknad + historik i liknande lopp + form, tider, spår, kusk, skor, väder).
+<footer>Chans = vinstchans enligt vinnaroddsen, justerad med historiken från liknande lopp. Form, tider, kusk m.m. visas som motivering.
 Folket = andel av {_e(omg['spelform'])}-spelet. SKRÄLLCHANS = analysen ser stor chans att en lågt spelad häst vinner;
 systemet tar då med den häst som har bäst värde. SPELA SÄKERT = låg skrällchans, favoriten bär.
 Det här är statistik, inga garantier. Spela med pengar du har råd att förlora – stödlinjen.se.</footer>

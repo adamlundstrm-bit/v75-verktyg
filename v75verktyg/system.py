@@ -115,8 +115,11 @@ def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signa
             if pos is not None:
                 mn = max(2, pos + 1)
         minsta.append(min(mn, len(lst)))
-    if math.prod(minsta) > tak:          # går inte att få plats med alla skrällar -> släpp kravet
-        minsta = [1] * len(listor)
+    # Ryms inte alla skrällar: släpp kravet för loppet med lägst skrällchans, ett i taget
+    while math.prod(minsta) > tak:
+        kandidater = [i for i, m in enumerate(minsta) if m > 1]
+        svagast = min(kandidater, key=lambda i: ((signaler[i] or {}).get("skrall_chans") or 0, -minsta[i]))
+        minsta[svagast] = 1
 
     k = len(listor)
     basta = {"v": -1e18, "antal": None}
@@ -171,6 +174,7 @@ def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signa
         "p_alla_ratt": p_alla,
         "p_minst": {r: sum(fordelning[r:]) for r in range(max(0, k - 2), k + 1)},
         "vardekvot": (p_alla / p_folk) if p_folk else None,
+        "skrall_garderade": [i for i, m in enumerate(minsta) if m > 1],
     }
 
 

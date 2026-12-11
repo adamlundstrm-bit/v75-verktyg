@@ -260,10 +260,17 @@ class TestNivaerOchInsats(unittest.TestCase):
             _, analys, sig = self._analys(seed)
             for niva in ("standard", "hog"):
                 s = system.bygg_system(analys, niva, signaler=sig)
-                for valda, sg in zip(s["valda"], sig):
-                    if sg.get("typ") == "SKRÄLLCHANS" and sg.get("skrall_nr") is not None:
-                        self.assertIn(sg["skrall_nr"], valda)
-                        self.assertGreaterEqual(len(valda), 2)
+                skrall = [i for i, sg in enumerate(sig) if sg.get("typ") == "SKRÄLLCHANS" and sg.get("skrall_nr") is not None]
+                for i in s["skrall_garderade"]:
+                    self.assertIn(sig[i]["skrall_nr"], s["valda"][i])
+                    self.assertGreaterEqual(len(s["valda"][i]), 2)
+                # släppta krav ska vara de med lägst skrällchans
+                slappta = [i for i in skrall if i not in s["skrall_garderade"]]
+                if slappta and s["skrall_garderade"]:
+                    self.assertLessEqual(max(sig[i]["skrall_chans"] for i in slappta),
+                                         min(sig[i]["skrall_chans"] for i in s["skrall_garderade"]) + 1e-12)
+                if skrall:
+                    self.assertTrue(s["skrall_garderade"], "minst en skräll ska garderas när det finns skrällopp")
 
     def test_mer_pengar_aldrig_samre_chans(self):
         _, analys, sig = self._analys(6)
