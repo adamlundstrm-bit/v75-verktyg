@@ -11,7 +11,8 @@ import json
 from . import config
 from .system import NIVAER, SAKERT_FAVORIT, systemrad
 
-INSATSER = [10, 20, 30, 50, 75, 100, 150, 200, 300, 500]
+INSATSER = [10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000]
+MAX_INSATS = 10000
 
 
 def _pct(x, dec=0):
@@ -81,7 +82,7 @@ def _data(omg, analys, sammanfattningar, meta):
         })
     return {
         "spelform": omg["spelform"], "datum": omg["datum"], "bana": omg["bana"],
-        "radpris": config.RADPRIS, "insats": config.BUDGET, "insatser": INSATSER,
+        "radpris": config.RADPRIS, "insats": config.BUDGET, "insatser": INSATSER, "maxInsats": MAX_INSATS,
         "nivaer": {k: list(v) for k, v in NIVAER.items()},
         "rekommenderad": meta.get("rek_niva", "standard"), "rekText": meta.get("rekommendation", ""),
         "vader": meta.get("vader_text", ""), "historik": meta.get("historik_text", ""),
@@ -100,7 +101,7 @@ h1{font-size:22px;margin:4px 0 2px}h2{font-size:17px;margin:0}.svag{color:var(--
 .kort{background:var(--kort);border:1px solid var(--linje);border-radius:14px;padding:14px;margin:12px 0}
 .kontroller{display:grid;gap:10px}
 label.rubrik{font-size:12px;color:var(--svag);font-weight:600;display:block;margin-bottom:4px}
-select{width:100%;font:600 16px inherit;padding:10px;border-radius:10px;border:1px solid var(--linje);background:var(--bg);color:var(--text)}
+select,input[type=number]{width:100%;font:600 16px inherit;padding:10px;border-radius:10px;border:1px solid var(--linje);background:var(--bg);color:var(--text)}
 .nivaer{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .nivaer button{font:600 14px inherit;padding:10px 4px;border-radius:10px;border:1px solid var(--linje);background:var(--bg);color:var(--text);cursor:pointer;position:relative}
 .nivaer button.aktiv{background:var(--acc);border-color:var(--acc);color:var(--kort)}
@@ -132,8 +133,9 @@ const lagra = {
   las(k, s) { try { const v = localStorage.getItem("v75_" + k); return v === null ? s : v; } catch (e) { return s; } },
   skriv(k, v) { try { localStorage.setItem("v75_" + k, v); } catch (e) {} }
 };
-let insats = Number(lagra.las("insats", D.insats));
-if (!D.insatser.includes(insats)) insats = D.insats;
+const rimlig = (x, lo, hi, std) => (Number.isFinite(x) && x >= lo && x <= hi) ? x : std;
+let insats = rimlig(Number(lagra.las("insats", D.insats)), 1, D.maxInsats, D.insats);
+let andelar = Math.round(rimlig(Number(lagra.las("andelar", 1)), 1, 100, 1));
 let niva = lagra.las("niva", D.rekommenderad);
 if (!D.nivaer[niva]) niva = D.rekommenderad;
 
@@ -222,8 +224,19 @@ function rita() {
   const s = bygg(insats, niva);
   document.getElementById("sys").textContent = s.valda.map(v => [...v].sort((a, b) => a - b).join("-")).join(" / ");
   const spar = insats - s.kostnad;
-  document.getElementById("kostnad").innerHTML = `${s.rader} rader · <b>${kr(s.kostnad)}</b> av ${insats} kr` +
+  document.getElementById("kostnad").innerHTML = `${s.rader} rader · <b>${kr(s.kostnad)}</b> av ${insats.toLocaleString("sv-SE")} kr` +
     (spar >= Math.max(5, insats * 0.12) && niva !== "saker" ? ` · ${kr(spar)} sparas (fler hästar hade sänkt värdet)` : "");
+  const andelRuta = document.getElementById("andelinfo");
+  if (andelar > 1) {
+    const perAndel = Math.ceil(s.kostnad / andelar * 100) / 100;
+    andelRuta.hidden = false;
+    andelRuta.innerHTML = `<b>${andelar} andelar à ${kr(perAndel)}</b>` +
+      ` (budget ${kr(insats / andelar)} per person)` +
+      (perAndel * andelar > s.kostnad + 0.001 ? ` · ${kr(perAndel * andelar - s.kostnad)} över efter avrundning` : "") +
+      `<br>Vid vinst delas utdelningen lika: varje andel får 1/${andelar}.`;
+  } else {
+    andelRuta.hidden = true;
+  }
   document.getElementById("p7").textContent = pct(s.pAlla, 2);
   document.getElementById("p6").textContent = pct(s.p6, 1);
   document.getElementById("p5").textContent = pct(s.p5, 1);
@@ -269,13 +282,35 @@ function rita() {
   document.getElementById("rubrik").textContent = `${D.bana} ${D.datum}`;
   document.getElementById("topp").textContent = `${D.spelform}-förslag · skapat ${D.skapad}`;
   const sel = document.getElementById("insats");
+  const egen = document.getElementById("egen");
+  const egenRad = document.getElementById("egenrad");
   for (const v of D.insatser) {
     const rader = Math.floor(v / D.radpris + 1e-9);
-    const o = new Option(`${v} kr  (max ${rader} rader)`, v);
-    if (v === insats) o.selected = true;
-    sel.add(o);
+    sel.add(new Option(`${v.toLocaleString("sv-SE")} kr  (max ${rader.toLocaleString("sv-SE")} rader)`, v));
   }
-  sel.addEventListener("change", () => { insats = Number(sel.value); lagra.skriv("insats", insats); rita(); });
+  sel.add(new Option("Eget belopp …", "egen"));
+  const arEgen = !D.insatser.includes(insats);
+  sel.value = arEgen ? "egen" : String(insats);
+  egenRad.hidden = !arEgen;
+  egen.value = insats;
+  egen.max = D.maxInsats;
+  sel.addEventListener("change", () => {
+    if (sel.value === "egen") { egenRad.hidden = false; egen.focus(); return; }
+    egenRad.hidden = true; insats = Number(sel.value); egen.value = insats;
+    lagra.skriv("insats", insats); rita();
+  });
+  egen.addEventListener("input", () => {
+    const v = Number(egen.value);
+    if (!Number.isFinite(v) || v < D.radpris) return;
+    insats = Math.min(v, D.maxInsats); lagra.skriv("insats", insats); rita();
+  });
+  const and = document.getElementById("andelar");
+  and.value = andelar;
+  and.addEventListener("input", () => {
+    const v = Math.round(Number(and.value));
+    if (!Number.isFinite(v) || v < 1 || v > 100) return;
+    andelar = v; lagra.skriv("andelar", v); rita();
+  });
   const knappar = document.getElementById("nivaer");
   for (const [k, v] of Object.entries(D.nivaer)) {
     const b = document.createElement("button");
@@ -306,10 +341,13 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
 <h1 id="rubrik">{_e(omg['bana'])} {_e(omg['datum'])}</h1>
 <section class="kort">
   <div class="kontroller">
-    <div><label class="rubrik" for="insats">Insats</label><select id="insats"></select></div>
+    <div><label class="rubrik" for="insats">Insats (hela systemet)</label><select id="insats"></select></div>
+    <div id="egenrad" hidden><label class="rubrik" for="egen">Eget belopp (kr)</label><input id="egen" type="number" inputmode="decimal" min="1" step="1"></div>
+    <div><label class="rubrik" for="andelar">Antal andelar (personer)</label><input id="andelar" type="number" inputmode="numeric" min="1" max="100" step="1" value="1"></div>
     <div><label class="rubrik">Nivå</label><div class="nivaer" id="nivaer"></div></div>
   </div>
   <div class="sys" id="sys">{_e(systemrad(system))}</div>
+  <div class="rektext" id="andelinfo" hidden></div>
   <div class="svag" id="kostnad">{system['rader']} rader · <b>{system['kostnad']:.2f} kr</b></div>
   <div class="siffror">
     <div><b id="p7">{_pct(system['p_alla_ratt'], 2)}</b><span class="svag">{len(analys)} rätt</span></div>
