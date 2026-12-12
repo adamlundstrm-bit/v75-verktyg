@@ -82,10 +82,10 @@ Schemat (i `.github/workflows/v75.yml`):
 
 | När | Vad |
 |---|---|
-| Lördag 08:30 | Första förslaget |
-| Lördag 13:15 | Uppdaterat med senaste odds och spelprocent (lämna in efter detta) |
-| Lördag 21:00 | Rättar mot facit |
-| Måndag 04:00 | Fyller på historiken |
+| Lördag 08:07 | Första förslaget |
+| Lördag 12:47 | Uppdaterat med senaste odds och spelprocent (lämna in efter detta) |
+| Lördag 21:07 | Rättar mot facit |
+| Måndag 04:07 | Fyller på historiken |
 
 Tiderna gäller svensk vintertid. GitHub kör i UTC, så på sommartid blir allt en timme senare. Justera vid behov.
 

@@ -1,12 +1,13 @@
 name: V75
 
 on:
+  # Udda minuter: GitHub fördröjer ofta körningar på hela/halva timmar.
   schedule:
-    - cron: "30 7 * * 6"    # lör 08:30 svensk vintertid: första förslag + första oddsbild
-    - cron: "30 9 * * 6"    # lör 10:30: ny oddsbild (för oddsrörelser)
-    - cron: "15 12 * * 6"   # lör 13:15: uppdaterat med senaste odds och spelprocent
-    - cron: "0 20 * * 6"    # lör 21:00: rätta mot facit
-    - cron: "0 3 * * 1"     # mån 04:00: fyll på historiken med veckans lopp
+    - cron: "7 7 * * 6"     # lör 08:07 svensk vintertid: första förslag + första oddsbild
+    - cron: "23 9 * * 6"    # lör 10:23: ny oddsbild (för oddsrörelser)
+    - cron: "47 11 * * 6"   # lör 12:47: uppdaterat med senaste odds och spelprocent
+    - cron: "7 20 * * 6"    # lör 21:07: rätta mot facit
+    - cron: "7 3 * * 1"     # mån 04:07: fyll på historiken med veckans lopp
   workflow_dispatch:
     inputs:
       kommando:
@@ -33,8 +34,8 @@ jobs:
           MANUELLT: ${{ github.event.inputs.kommando }}
         run: |
           case "$SCHEMA_TID" in
-            "0 20 * * 6") CMD="utvardera" ;;
-            "0 3 * * 1")  CMD="historik --veckor 1" ;;
+            "7 20 * * 6") CMD="utvardera" ;;
+            "7 3 * * 1")  CMD="historik --veckor 1" ;;
             "")           CMD="$MANUELLT" ;;
             *)            CMD="analys" ;;
           esac
