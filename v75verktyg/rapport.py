@@ -9,6 +9,7 @@ import html
 import json
 
 from . import config
+from .resultat import HISTORIK_INSATSER
 from .system import NIVAER, SAKERT_FAVORIT, systemrad
 
 INSATSER = [10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000]
@@ -88,46 +89,303 @@ def _data(omg, analys, sammanfattningar, meta):
         "vader": meta.get("vader_text", ""), "historik": meta.get("historik_text", ""),
         "sakertFavorit": SAKERT_FAVORIT,
         "skapad": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "spelstopp": meta.get("spelstopp", ""),
+        "omgangar": meta.get("historik") or [],
+        "historikInsatser": HISTORIK_INSATSER,
         "avd": avd,
     }
 
 
 CSS = """
-:root{--bg:#f6f5f2;--kort:#fff;--text:#1d1d1f;--svag:#6b6b70;--linje:#e4e2dc;--acc:#1f6f4a;--acc2:#e8f3ec;--varn:#b4541a;--varn2:#fbeee4}
-@media (prefers-color-scheme:dark){:root{--bg:#121214;--kort:#1c1c1f;--text:#ececef;--svag:#9a9aa2;--linje:#2c2c31;--acc:#5cc28f;--acc2:#1d2e25;--varn:#f0a070;--varn2:#3a2519}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-main{max-width:720px;margin:0 auto;padding:16px 14px 40px}
-h1{font-size:22px;margin:4px 0 2px}h2{font-size:17px;margin:0}.svag{color:var(--svag);font-size:13px}
-.kort{background:var(--kort);border:1px solid var(--linje);border-radius:14px;padding:14px;margin:12px 0}
-.kontroller{display:grid;gap:10px}
-label.rubrik{font-size:12px;color:var(--svag);font-weight:600;display:block;margin-bottom:4px}
-select,input[type=number]{width:100%;font:600 16px inherit;padding:10px;border-radius:10px;border:1px solid var(--linje);background:var(--bg);color:var(--text)}
-.nivaer{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.nivaer button{font:600 14px inherit;padding:10px 4px;border-radius:10px;border:1px solid var(--linje);background:var(--bg);color:var(--text);cursor:pointer;position:relative}
-.nivaer button.aktiv{background:var(--acc);border-color:var(--acc);color:var(--kort)}
-.nivaer button .rek{display:block;font-size:10px;font-weight:500;opacity:.85}
-.sys{font:600 18px/1.5 ui-monospace,Menlo,monospace;word-break:break-word;margin-top:12px}
-.siffror{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
-.siffror div{background:var(--acc2);border-radius:10px;padding:8px;text-align:center}.siffror b{display:block;font-size:17px}
-.rektext{margin-top:10px;font-size:13px;padding:8px 10px;border-radius:10px;background:var(--acc2)}
-.avdhuvud{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.val{font:700 16px ui-monospace,Menlo,monospace;color:var(--acc)}
-.signal{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;padding:2px 8px;border-radius:999px;margin-left:6px;vertical-align:middle}
-.signal.skrall{background:var(--varn2);color:var(--varn);border:1px solid var(--varn)}
-.signal.sakert{background:var(--acc2);color:var(--acc);border:1px solid var(--acc)}
-.sigtext{font-size:13px;margin-top:6px}.sigtext.skrall{color:var(--varn)}.sigtext.sakert{color:var(--acc)}
-ul.info{margin:8px 0 4px;padding-left:18px;color:var(--svag);font-size:13px}
-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
-td,th{padding:6px 4px;border-top:1px solid var(--linje);text-align:left;vertical-align:top}th{font-size:12px;color:var(--svag);font-weight:600}
-td.n,th.n{text-align:right;white-space:nowrap}tr.vald td{background:var(--acc2)}
-.nr{font-weight:700;width:26px}.mot{font-size:12px;color:var(--svag)}.minus{color:var(--varn)}
-.tagg{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--acc);color:var(--kort);margin-left:4px}
-.tagg.skrall{background:var(--varn)}
-details summary{cursor:pointer;color:var(--svag);font-size:13px;margin-top:6px}
-footer{font-size:12px;color:var(--svag);margin-top:20px}
+:root{--bg:#0B1320;--panel:#0F1A2B;--kort:#13213A;--kant:#22314B;--linje:#1B2840;--text:#E9EEF5;--svag:#9AA8BC;--mellan:#C9D3E1;
+--acc:#3DDC97;--acc-text:#0B1320;--acc-svag:#7FE3B4;--skrall:#FF9F43;--skrall-text:#FFC58A;--skrall-bg:#2A1E14;--minus:#F0A070}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+button,select,input{font-family:inherit}
+.rubrikfont{font-family:"Space Grotesk",Inter,sans-serif}
+main{max-width:640px;margin:0 auto;padding-bottom:32px}
+.topp{padding:16px 16px 12px;background:var(--panel);border-bottom:1px solid var(--kant)}
+.topp h1{margin:2px 0 2px;font:700 22px "Space Grotesk",sans-serif;letter-spacing:-.01em}
+.svag{color:var(--svag);font-size:12px}
+.kontroller{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.kontroller label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:var(--svag);letter-spacing:.04em}
+select,input[type=number]{height:44px;border-radius:12px;border:1px solid #2A3A55;background:var(--kort);color:var(--text);font-weight:600;font-size:15px;padding:0 10px;width:100%}
+#egenrad{grid-column:1/-1}
+.segment{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--kort);padding:4px;border-radius:14px;margin-top:10px}
+.segment button{min-height:44px;border:0;border-radius:10px;background:transparent;color:var(--mellan);font-weight:600;font-size:14px;cursor:pointer;line-height:1.15}
+.segment button.aktiv{background:var(--acc);color:var(--acc-text);font-weight:700}
+.segment .rek{display:block;font-size:10px;font-weight:600;opacity:.8}
+.flikar{position:sticky;top:0;z-index:5;background:rgba(11,19,32,.96);backdrop-filter:blur(8px);border-bottom:1px solid var(--kant);padding:8px 16px;display:flex;align-items:center;gap:10px}
+.flikar .segment{margin:0;flex:1}
+.flikar .segment button{min-height:38px;font-size:13px}
+.flikar .pris{font:700 15px "Space Grotesk",sans-serif;white-space:nowrap;text-align:right}
+.flikar .pris span{display:block;font:500 11px Inter,sans-serif;color:var(--svag)}
+.inneh{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.kort{background:var(--kort);border:1px solid var(--kant);border-radius:18px;padding:14px}
+.kort h2{margin:0;font:700 16px "Space Grotesk",sans-serif}
+.radhuvud{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kupong{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px;align-items:start}
+.kupong .kol{display:flex;flex-direction:column;align-items:center;gap:6px}
+.kupong .avdnr{font-size:11px;font-weight:700;color:var(--svag)}
+.bricka{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 15px "Space Grotesk",sans-serif;background:var(--text);color:var(--acc-text)}
+.bricka.spik{background:var(--acc)}
+.bricka.skrall{background:var(--skrall-bg);color:var(--skrall-text);border:2px solid var(--skrall)}
+.bricka.liten{width:28px;height:28px;font-size:13px;flex:none}
+.bricka.av{background:transparent;color:var(--svag);border:1px solid #3A4B68;font-weight:600}
+.forklaring{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--mellan)}
+.forklaring i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.kupongfot{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--kant)}
+.kupongfot b{font:700 20px "Space Grotesk",sans-serif}
+.ruta{margin-top:10px;font-size:13px;padding:9px 11px;border-radius:12px;background:#10291F;color:#CFF5E2}
+.siffror{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.siffror div{background:var(--kort);border-radius:14px;padding:10px;text-align:center}
+.siffror b{display:block;font:700 18px "Space Grotesk",sans-serif}
+.avd{background:var(--kort);border:1px solid var(--kant);border-radius:14px;overflow:hidden}
+.avd>button{width:100%;min-height:58px;display:flex;align-items:center;gap:10px;padding:10px 12px;background:transparent;border:0;color:var(--text);text-align:left;cursor:pointer}
+.avd .nr{font:700 14px "Space Grotesk",sans-serif;width:46px;flex:none}
+.avd .mitt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.avd .rad{font-weight:700;font-size:15px;letter-spacing:.02em}
+.avd .pil{color:var(--svag);width:14px;flex:none}
+.tagg{font-size:10px;font-weight:700;border-radius:999px;padding:3px 8px;white-space:nowrap}
+.tagg.spik{background:var(--acc);color:var(--acc-text)}
+.tagg.skrall{color:var(--skrall-text);border:1px solid var(--skrall)}
+.tagg.sakert{color:var(--acc-svag);border:1px solid var(--acc)}
+.tagg.varde{color:var(--acc-svag);border:1px solid #2C5C48}
+.oppen{border-top:1px solid var(--kant);padding:8px 12px 12px}
+.sigtext{font-size:13px;margin:2px 0 6px}.sigtext.skrall{color:var(--skrall-text)}.sigtext.sakert{color:var(--acc-svag)}
+ul.info{margin:4px 0 6px;padding-left:18px;color:var(--svag);font-size:12px}
+.hast{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--linje)}
+.hast:last-child{border-bottom:0}
+.hast .namn{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.hast .namn b{font-size:14px;font-weight:600}
+.stapel{height:6px;background:#1F2C42;border-radius:3px;overflow:hidden}
+.stapel span{display:block;height:6px;background:var(--acc);border-radius:3px}
+.mot{font-size:11px;color:var(--svag)}.mot .minus{color:var(--minus)}
+.hoger{text-align:right;white-space:nowrap;display:flex;flex-direction:column;gap:1px}
+.hoger b{font:700 16px "Space Grotesk",sans-serif}
+.hoger span{font-size:11px;color:var(--svag)}
+.hastavd h3{margin:4px 0 2px;font:700 15px "Space Grotesk",sans-serif}
+.tabell{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+.tabell th,.tabell td{padding:7px 0;border-top:1px solid var(--linje);text-align:right}
+.tabell th:first-child,.tabell td:first-child{text-align:left}
+.tabell thead th{font-size:11px;color:var(--svag);font-weight:600;border-top:0}
+.tabell .vinst{color:var(--acc);font-weight:700}.tabell small{display:block;font-size:11px;color:var(--svag)}.tabell .vinst small{color:var(--acc-svag)}
+.totalt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.totalt div{background:var(--panel);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.totalt b{font:700 17px "Space Grotesk",sans-serif}.totalt .plus{color:var(--acc)}
+.tom{color:var(--svag);font-size:14px;text-align:center;padding:24px 8px}
+footer{font-size:11px;color:var(--svag);padding:6px 16px 0;line-height:1.5}
+[hidden]{display:none!important}
 """
 
-JS = r"""
+JS_UI = r"""function hojd() {
+  try { parent.postMessage({ v75hojd: document.documentElement.scrollHeight }, "*"); } catch (e) {}
+}
+
+let flik = lagra.las("flik", "forslag");
+if (!["forslag", "hastar", "historik"].includes(flik)) flik = "forslag";
+let oppenAvd = 0;
+const decimal = (x, d = 2) => x == null ? "–" : Number(x).toFixed(d).replace(".", ",");
+const krHel = x => Math.round(x).toLocaleString("sv-SE") + " kr";
+const sortera = v => [...v].sort((a, b) => a - b);
+
+function bricka(nr, typ, liten) {
+  return `<span class="bricka${typ ? " " + typ : ""}${liten ? " liten" : ""}">${nr}</span>`;
+}
+
+function hastRad(h, vald, avd, detalj) {
+  const sig = avd.signal || {};
+  let tagg = "";
+  if (vald && avd._antal === 1) tagg = '<span class="tagg spik">SPIK</span>';
+  else if (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === h.nr) tagg = '<span class="tagg skrall">SKRÄLL</span>';
+  else if (h.a && h.p / h.a >= 1.4 && h.p >= 0.06) tagg = '<span class="tagg varde">VÄRDE</span>';
+  const plus = (detalj ? h.plus : h.plus.slice(0, 2)).map(t => `<div>+ ${esc(t)}</div>`).join("");
+  const minus = (detalj ? h.minus : h.minus.slice(0, 1)).map(t => `<div class="minus">− ${esc(t)}</div>`).join("");
+  const extra = detalj ? `<div class="mot">${[esc(h.kusk), h.spar ? "spår " + h.spar : "", h.distans ? h.distans + " m" : ""].filter(Boolean).join(" · ")}</div>` : "";
+  const typ = vald ? (avd._antal === 1 ? "spik" : (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === h.nr ? "skrall" : "")) : "av";
+  return `<div class="hast">${bricka(h.nr, typ, true)}
+    <div class="namn"><b>${esc(h.namn)} ${tagg}</b>${extra}
+      <div class="stapel"><span style="width:${Math.min(100, Math.round(h.p * 250))}%"></span></div>
+      <div class="mot">${plus}${minus}</div></div>
+    <div class="hoger"><b>${h.odds ? decimal(h.odds) : "–"}</b><span>chans ${pct(h.p)}</span><span>folket ${pct(h.a)}</span></div></div>`;
+}
+
+function ritaForslag(s) {
+  const kol = s.valda.map((v, i) => {
+    const avd = D.avd[i], sig = avd.signal || {};
+    const brickor = sortera(v).map(nr => bricka(nr, v.length === 1 ? "spik" : (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === nr ? "skrall" : ""))).join("");
+    return `<div class="kol"><span class="avdnr">A${i + 1}</span>${brickor}</div>`;
+  }).join("");
+  document.getElementById("kupong").innerHTML = kol;
+  document.getElementById("kupongpris").innerHTML = `<b>${krHel(s.kostnad)}</b> <span class="svag">· ${s.rader.toLocaleString("sv-SE")} rader av max ${Math.floor(insats / D.radpris + 1e-9).toLocaleString("sv-SE")}</span>`;
+  const spar = insats - s.kostnad;
+  document.getElementById("sparat").textContent = (spar >= Math.max(5, insats * 0.12) && niva !== "saker")
+    ? `${kr(spar)} av insatsen används inte – fler hästar hade sänkt värdet.` : "";
+  const andelRuta = document.getElementById("andelinfo");
+  if (andelar > 1) {
+    const perAndel = Math.ceil(s.kostnad / andelar * 100) / 100;
+    andelRuta.hidden = false;
+    andelRuta.innerHTML = `<b>${andelar} andelar à ${kr(perAndel)}</b> (budget ${kr(insats / andelar)} per person)` +
+      (perAndel * andelar > s.kostnad + 0.001 ? ` · ${kr(perAndel * andelar - s.kostnad)} över efter avrundning` : "") +
+      `<br>Vid vinst delas utdelningen lika: varje andel får 1/${andelar}.`;
+  } else andelRuta.hidden = true;
+  document.getElementById("p7").textContent = pct(s.pAlla, 2);
+  document.getElementById("p6").textContent = pct(s.p6, 1);
+  document.getElementById("p5").textContent = pct(s.p5, 1);
+  document.getElementById("vk").textContent = s.vardekvot
+    ? `Värdekvot ${decimal(s.vardekvot)} – över 1 betyder bättre chans än folkets spel antyder, alltså högre utdelning när det sitter.` : "";
+
+  const lista = D.avd.map((avd, i) => {
+    const v = s.valda[i];
+    avd._antal = v.length;
+    const sig = avd.signal || {};
+    const oppen = oppenAvd === i + 1;
+    let tagg = "";
+    if (v.length === 1) tagg = '<span class="tagg spik">SPIK</span>';
+    else if (sig.typ === "SKRÄLLCHANS") tagg = '<span class="tagg skrall">SKRÄLL</span>';
+    else if (sig.typ === "SPELA SÄKERT") tagg = '<span class="tagg sakert">SÄKERT</span>';
+    const info = [avd.bana, avd.distans ? avd.distans + " m" : "", avd.startmetod].filter(Boolean).join(" · ");
+    let kropp = "";
+    if (oppen) {
+      const sigKlass = sig.typ === "SKRÄLLCHANS" ? "skrall" : sig.typ === "SPELA SÄKERT" ? "sakert" : "";
+      kropp = `<div class="oppen">${sig.text ? `<div class="sigtext ${sigKlass}">${esc(sig.text)}</div>` : ""}
+        <ul class="info">${avd.info.map(t => `<li>${esc(t)}</li>`).join("")}<li>Reserver: ${s.reserver[i].join(", ") || "–"}</li></ul>
+        ${avd.hastar.map(h => hastRad(h, v.includes(h.nr), avd, false)).join("")}</div>`;
+    }
+    return `<div class="avd"><button type="button" data-avd="${i + 1}" aria-expanded="${oppen}">
+      <span class="nr">Avd ${i + 1}</span>
+      <span class="mitt"><span class="rad">${sortera(v).join(" · ")}</span><span class="svag">${esc(info)}</span></span>
+      ${tagg}<span class="pil" aria-hidden="true">${oppen ? "▴" : "▾"}</span></button>${kropp}</div>`;
+  }).join("");
+  document.getElementById("avdelningar").innerHTML = lista;
+  for (const b of document.querySelectorAll("#avdelningar button[data-avd]")) {
+    b.addEventListener("click", () => {
+      const n = Number(b.dataset.avd);
+      oppenAvd = oppenAvd === n ? 0 : n;
+      ritaForslag(bygg(insats, niva));
+      hojd();
+    });
+  }
+}
+
+function ritaHastar(s) {
+  document.getElementById("hastlista").innerHTML = D.avd.map((avd, i) => {
+    avd._antal = s.valda[i].length;
+    const info = [avd.bana, avd.distans ? avd.distans + " m" : "", avd.startmetod].filter(Boolean).join(" · ");
+    return `<section class="kort hastavd"><h3>Avd ${i + 1}</h3><div class="svag">${esc(info)}</div>
+      ${avd.hastar.map(h => hastRad(h, s.valda[i].includes(h.nr), avd, true)).join("")}</section>`;
+  }).join("");
+}
+
+function narmasteInsats() {
+  const val = D.historikInsatser.filter(x => x <= insats);
+  return val.length ? val[val.length - 1] : D.historikInsatser[0];
+}
+
+function ritaHistorik() {
+  const rot = document.getElementById("historiklista");
+  if (!D.omgangar.length) {
+    rot.innerHTML = '<div class="kort tom">Här visas hur förslagen hade gått, så snart den första omgången är rättad.</div>';
+    return;
+  }
+  const ins = narmasteInsats();
+  const namn = { saker: "Säker", standard: "Standard", hog: "Hög risk" };
+  const tot = Object.keys(namn).map(n => {
+    let insatt = 0, vunnet = 0, ratt = 0, antal = 0, saknas = false;
+    for (const o of D.omgangar) {
+      const c = o.grid[n] && o.grid[n][String(ins)];
+      if (!c) continue;
+      insatt += c.kostnad; ratt += c.ratt; antal += 1;
+      if (c.vinst == null) saknas = true; else vunnet += c.vinst;
+    }
+    const netto = vunnet - insatt;
+    return `<div><span class="svag">${namn[n]}</span><b class="${netto >= 0 ? "plus" : ""}">${saknas ? "–" : (netto >= 0 ? "+" : "−") + krHel(Math.abs(netto))}</b>
+      <span class="svag">insatt ${krHel(insatt)} · vunnet ${saknas ? "–" : krHel(vunnet)}</span><span class="svag">snitt ${antal ? decimal(ratt / antal, 1) : "–"} rätt</span></div>`;
+  }).join("");
+  const kolumner = [100, 200, 500];
+  const kort = D.omgangar.map(o => {
+    const u = o.utdelning;
+    const utd = u ? ["7", "6", "5"].filter(k => u[k] != null).map(k => `${k} rätt ${krHel(u[k])}`).join(" · ") : "";
+    const rader = Object.keys(namn).map(n => `<tr><th scope="row">${namn[n]}</th>${kolumner.map(k => {
+      const c = o.grid[n] && o.grid[n][String(k)];
+      if (!c) return "<td>–</td>";
+      return c.vinst ? `<td class="vinst">${c.ratt} rätt<small>+${krHel(c.vinst)}</small></td>` : `<td>${c.ratt} rätt<small>–</small></td>`;
+    }).join("")}</tr>`).join("");
+    return `<section class="kort"><div class="radhuvud"><h2>${esc(o.bana)}</h2><span class="svag">${esc(o.datum)}</span></div>
+      <div class="svag" style="margin-top:4px">Rätt rad <b style="color:var(--text);letter-spacing:.03em">${o.ratt_rad.join(" · ")}</b></div>
+      ${utd ? `<div class="svag">Utdelning per rad: ${utd}</div>` : ""}
+      <table class="tabell"><thead><tr><th scope="col">Nivå</th>${kolumner.map(k => `<th scope="col">${k} kr</th>`).join("")}</tr></thead><tbody>${rader}</tbody></table></section>`;
+  }).join("");
+  rot.innerHTML = `<section class="kort"><h2>Totalt, ${krHel(ins)} per omgång</h2>
+    <div class="svag" style="margin-top:2px">${D.omgangar.length} rättade omgångar${ins !== insats ? ` · närmaste beräknade insats under ${krHel(insats)}` : ""}</div>
+    <div class="totalt">${tot}</div></section>${kort}`;
+}
+
+function rita() {
+  const s = bygg(insats, niva);
+  document.getElementById("pris").innerHTML = `${krHel(s.kostnad)}<span>${s.rader.toLocaleString("sv-SE")} rader</span>`;
+  for (const b of document.querySelectorAll("#nivaer button")) b.classList.toggle("aktiv", b.dataset.niva === niva);
+  for (const b of document.querySelectorAll("#flikknappar button")) {
+    b.classList.toggle("aktiv", b.dataset.flik === flik);
+    b.setAttribute("aria-selected", b.dataset.flik === flik);
+  }
+  for (const id of ["forslag", "hastar", "historik"]) document.getElementById("flik-" + id).hidden = id !== flik;
+  if (flik === "forslag") ritaForslag(s);
+  else if (flik === "hastar") ritaHastar(s);
+  else ritaHistorik();
+  hojd();
+}
+
+(function init() {
+  const sel = document.getElementById("insats");
+  const egen = document.getElementById("egen");
+  const egenRad = document.getElementById("egenrad");
+  for (const v of D.insatser) sel.add(new Option(`${v.toLocaleString("sv-SE")} kr`, v));
+  sel.add(new Option("Eget belopp …", "egen"));
+  const arEgen = !D.insatser.includes(insats);
+  sel.value = arEgen ? "egen" : String(insats);
+  egenRad.hidden = !arEgen;
+  egen.value = insats;
+  egen.max = D.maxInsats;
+  sel.addEventListener("change", () => {
+    if (sel.value === "egen") { egenRad.hidden = false; egen.focus(); hojd(); return; }
+    egenRad.hidden = true; insats = Number(sel.value); egen.value = insats;
+    lagra.skriv("insats", insats); rita();
+  });
+  egen.addEventListener("input", () => {
+    const v = Number(egen.value);
+    if (!Number.isFinite(v) || v < D.radpris) return;
+    insats = Math.min(v, D.maxInsats); lagra.skriv("insats", insats); rita();
+  });
+  const and = document.getElementById("andelar");
+  and.value = andelar;
+  and.addEventListener("input", () => {
+    const v = Math.round(Number(and.value));
+    if (!Number.isFinite(v) || v < 1 || v > 100) return;
+    andelar = v; lagra.skriv("andelar", v); rita();
+  });
+  const knappar = document.getElementById("nivaer");
+  for (const [k, v] of Object.entries(D.nivaer)) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.niva = k;
+    b.innerHTML = esc(v[2]) + (k === D.rekommenderad ? '<span class="rek">★ rekommenderas</span>' : "");
+    b.addEventListener("click", () => { niva = k; lagra.skriv("niva", k); rita(); });
+    knappar.appendChild(b);
+  }
+  for (const b of document.querySelectorAll("#flikknappar button")) {
+    b.addEventListener("click", () => { flik = b.dataset.flik; lagra.skriv("flik", flik); rita(); window.scrollTo(0, 0); });
+  }
+  document.getElementById("rektext").textContent = D.rekText;
+  document.getElementById("rektext").hidden = !D.rekText;
+  document.getElementById("meta").innerHTML = [D.vader, D.historik].filter(Boolean).map(esc).join("<br>");
+  document.getElementById("tidinfo").textContent =
+    `Analys ${D.skapad.slice(11)}` + (D.spelstopp ? ` · lämna in före ${D.spelstopp}` : "");
+  rita();
+  window.addEventListener("resize", hojd);
+})();
+"""
+
+JS_KARNA = r"""
 const D = JSON.parse(document.getElementById("data").textContent);
 const lagra = {
   las(k, s) { try { const v = localStorage.getItem("v75_" + k); return v === null ? s : v; } catch (e) { return s; } },
@@ -216,153 +474,69 @@ function bygg(insats, niva) {
            pAlla, p6: minst(k - 1), p5: minst(k - 2), vardekvot: pFolk ? pAlla / pFolk : null };
 }
 
-function hojd() {
-  try { parent.postMessage({ v75hojd: document.documentElement.scrollHeight }, "*"); } catch (e) {}
-}
-
-function rita() {
-  const s = bygg(insats, niva);
-  document.getElementById("sys").textContent = s.valda.map(v => [...v].sort((a, b) => a - b).join("-")).join(" / ");
-  const spar = insats - s.kostnad;
-  document.getElementById("kostnad").innerHTML = `${s.rader} rader · <b>${kr(s.kostnad)}</b> av ${insats.toLocaleString("sv-SE")} kr` +
-    (spar >= Math.max(5, insats * 0.12) && niva !== "saker" ? ` · ${kr(spar)} sparas (fler hästar hade sänkt värdet)` : "");
-  const andelRuta = document.getElementById("andelinfo");
-  if (andelar > 1) {
-    const perAndel = Math.ceil(s.kostnad / andelar * 100) / 100;
-    andelRuta.hidden = false;
-    andelRuta.innerHTML = `<b>${andelar} andelar à ${kr(perAndel)}</b>` +
-      ` (budget ${kr(insats / andelar)} per person)` +
-      (perAndel * andelar > s.kostnad + 0.001 ? ` · ${kr(perAndel * andelar - s.kostnad)} över efter avrundning` : "") +
-      `<br>Vid vinst delas utdelningen lika: varje andel får 1/${andelar}.`;
-  } else {
-    andelRuta.hidden = true;
-  }
-  document.getElementById("p7").textContent = pct(s.pAlla, 2);
-  document.getElementById("p6").textContent = pct(s.p6, 1);
-  document.getElementById("p5").textContent = pct(s.p5, 1);
-  document.getElementById("vk").textContent = s.vardekvot
-    ? `Värdekvot ${s.vardekvot.toFixed(2).replace(".", ",")} – över 1 betyder bättre chans än folkets spel antyder, dvs. högre utdelning när det sitter.` : "";
-  for (const b of document.querySelectorAll(".nivaer button")) b.classList.toggle("aktiv", b.dataset.niva === niva);
-
-  const ut = [];
-  D.avd.forEach((avd, i) => {
-    const valda = s.valda[i];
-    const sig = avd.signal || {};
-    const sigKlass = sig.typ === "SKRÄLLCHANS" ? "skrall" : sig.typ === "SPELA SÄKERT" ? "sakert" : "";
-    const rader = avd.hastar.map(h => {
-      const vald = valda.includes(h.nr);
-      let tagg = "";
-      if (vald && valda.length === 1) tagg = '<span class="tagg">SPIK</span>';
-      else if (sig.skrall_nr === h.nr && sig.typ === "SKRÄLLCHANS") tagg = '<span class="tagg skrall">SKRÄLL</span>';
-      else if (h.a && h.p / h.a >= 1.4 && h.p >= 0.06) tagg = '<span class="tagg">VÄRDE</span>';
-      const plus = h.plus.map(t => `<div>+ ${esc(t)}</div>`).join("");
-      const minus = h.minus.map(t => `<div class="minus">− ${esc(t)}</div>`).join("");
-      const extra = [esc(h.kusk), h.spar ? "spår " + h.spar : "", h.distans ? h.distans + " m" : ""].filter(Boolean).join(" · ");
-      return `<tr class="${vald ? "vald" : ""}"><td class="nr">${h.nr}</td>
-        <td><b>${esc(h.namn)}</b>${tagg}<div class="mot">${extra}</div><div class="mot">${plus}${minus}</div></td>
-        <td class="n">${pct(h.p)}</td><td class="n">${pct(h.a)}</td>
-        <td class="n">${h.odds ? String(h.odds).replace(".", ",") : "-"}</td></tr>`;
-    }).join("");
-    ut.push(`<section class="kort">
-      <div class="avdhuvud"><h2>Avd ${avd.nr}${sig.typ ? `<span class="signal ${sigKlass}">${esc(sig.typ)}</span>` : ""}</h2>
-        <span class="val">${[...valda].sort((a, b) => a - b).join("-")}</span></div>
-      <div class="svag">${esc(avd.bana)}${avd.distans ? " · " + avd.distans + " m" : ""}${avd.startmetod ? " · " + avd.startmetod : ""} · reserver ${s.reserver[i].join(", ") || "-"}</div>
-      ${sig.text ? `<div class="sigtext ${sigKlass}">${esc(sig.text)}</div>` : ""}
-      <ul class="info">${avd.info.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
-      <details ${i === 0 ? "open" : ""}><summary>Alla hästar och motivering</summary>
-      <table><tr><th>#</th><th>Häst</th><th class="n">Chans</th><th class="n">Folket</th><th class="n">Odds</th></tr>${rader}</table></details>
-    </section>`);
-  });
-  document.getElementById("avdelningar").innerHTML = ut.join("");
-  for (const d of document.querySelectorAll("details")) d.addEventListener("toggle", hojd);
-  hojd();
-}
-
-(function init() {
-  document.getElementById("rubrik").textContent = `${D.bana} ${D.datum}`;
-  document.getElementById("topp").textContent = `${D.spelform}-förslag · skapat ${D.skapad}`;
-  const sel = document.getElementById("insats");
-  const egen = document.getElementById("egen");
-  const egenRad = document.getElementById("egenrad");
-  for (const v of D.insatser) {
-    const rader = Math.floor(v / D.radpris + 1e-9);
-    sel.add(new Option(`${v.toLocaleString("sv-SE")} kr  (max ${rader.toLocaleString("sv-SE")} rader)`, v));
-  }
-  sel.add(new Option("Eget belopp …", "egen"));
-  const arEgen = !D.insatser.includes(insats);
-  sel.value = arEgen ? "egen" : String(insats);
-  egenRad.hidden = !arEgen;
-  egen.value = insats;
-  egen.max = D.maxInsats;
-  sel.addEventListener("change", () => {
-    if (sel.value === "egen") { egenRad.hidden = false; egen.focus(); return; }
-    egenRad.hidden = true; insats = Number(sel.value); egen.value = insats;
-    lagra.skriv("insats", insats); rita();
-  });
-  egen.addEventListener("input", () => {
-    const v = Number(egen.value);
-    if (!Number.isFinite(v) || v < D.radpris) return;
-    insats = Math.min(v, D.maxInsats); lagra.skriv("insats", insats); rita();
-  });
-  const and = document.getElementById("andelar");
-  and.value = andelar;
-  and.addEventListener("input", () => {
-    const v = Math.round(Number(and.value));
-    if (!Number.isFinite(v) || v < 1 || v > 100) return;
-    andelar = v; lagra.skriv("andelar", v); rita();
-  });
-  const knappar = document.getElementById("nivaer");
-  for (const [k, v] of Object.entries(D.nivaer)) {
-    const b = document.createElement("button");
-    b.type = "button"; b.dataset.niva = k;
-    b.innerHTML = esc(v[2]) + (k === D.rekommenderad ? '<span class="rek">★ rekommenderas</span>' : '<span class="rek">&nbsp;</span>');
-    b.addEventListener("click", () => { niva = k; lagra.skriv("niva", k); rita(); });
-    knappar.appendChild(b);
-  }
-  document.getElementById("rektext").textContent = D.rekText;
-  document.getElementById("rektext").hidden = !D.rekText;
-  document.getElementById("meta").innerHTML = [D.vader, D.historik].filter(Boolean).map(esc).join("<br>");
-  rita();
-  window.addEventListener("resize", hojd);
-})();
 """
+
+JS = JS_KARNA + JS_UI
 
 
 def html_rapport(omg, system, analys, sammanfattningar, meta=None):
     meta = meta or {}
     data = json.dumps(_data(omg, analys, sammanfattningar, meta), ensure_ascii=False, default=str)
     data = data.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    # Förvalt system skrivs också ut statiskt, så något syns även om JavaScript är avstängt
+    k = len(analys)
     return f"""<!DOCTYPE html>
 <html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{_e(omg['spelform'])} {_e(omg['datum'])} – förslag</title><style>{CSS}</style></head>
+<meta name="color-scheme" content="dark">
+<title>{_e(omg['spelform'])} {_e(omg['datum'])} – förslag</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>{CSS}</style></head>
 <body><main>
-<div class="svag" id="topp">{_e(omg['spelform'])}-förslag</div>
-<h1 id="rubrik">{_e(omg['bana'])} {_e(omg['datum'])}</h1>
-<section class="kort">
+<header class="topp">
+  <div class="svag">{_e(omg['spelform'])}-förslag</div>
+  <h1>{_e(omg['bana'])}</h1>
+  <div class="svag">{_e(omg['datum'])}{(' · spelstopp ' + _e(meta.get('spelstopp'))) if meta.get('spelstopp') else ''}</div>
   <div class="kontroller">
-    <div><label class="rubrik" for="insats">Insats (hela systemet)</label><select id="insats"></select></div>
-    <div id="egenrad" hidden><label class="rubrik" for="egen">Eget belopp (kr)</label><input id="egen" type="number" inputmode="decimal" min="1" step="1"></div>
-    <div><label class="rubrik" for="andelar">Antal andelar (personer)</label><input id="andelar" type="number" inputmode="numeric" min="1" max="100" step="1" value="1"></div>
-    <div><label class="rubrik">Nivå</label><div class="nivaer" id="nivaer"></div></div>
+    <label for="insats">INSATS<select id="insats"></select></label>
+    <label for="andelar">ANDELAR<input id="andelar" type="number" inputmode="numeric" min="1" max="100" step="1" value="1"></label>
+    <label id="egenrad" for="egen" hidden>EGET BELOPP (KR)<input id="egen" type="number" inputmode="decimal" min="1" step="1"></label>
   </div>
-  <div class="sys" id="sys">{_e(systemrad(system))}</div>
-  <div class="rektext" id="andelinfo" hidden></div>
-  <div class="svag" id="kostnad">{system['rader']} rader · <b>{system['kostnad']:.2f} kr</b></div>
+  <div class="segment" id="nivaer" role="group" aria-label="Nivå"></div>
+  <div class="ruta" id="rektext" hidden></div>
+</header>
+<nav class="flikar" aria-label="Vy">
+  <div class="segment" id="flikknappar" role="tablist">
+    <button type="button" role="tab" data-flik="forslag">Förslag</button>
+    <button type="button" role="tab" data-flik="hastar">Hästar</button>
+    <button type="button" role="tab" data-flik="historik">Historik</button>
+  </div>
+  <div class="pris" id="pris">{system['kostnad']:.0f} kr<span>{system['rader']} rader</span></div>
+</nav>
+
+<section id="flik-forslag" class="inneh">
+  <div class="kort">
+    <div class="radhuvud"><h2>Din kupong</h2><span class="svag" id="tidinfo"></span></div>
+    <div class="kupong" id="kupong">{''.join(f'<div class="kol"><span class="avdnr">A{i + 1}</span>' + ''.join(f'<span class="bricka">{n}</span>' for n in sorted(v)) + '</div>' for i, v in enumerate(system['valda']))}</div>
+    <div class="forklaring"><span><i style="background:var(--acc)"></i>Spik</span><span><i style="border:2px solid var(--skrall)"></i>Skräll</span><span><i style="background:var(--text)"></i>Vald</span></div>
+    <div class="kupongfot"><div id="kupongpris"><b>{system['kostnad']:.0f} kr</b></div></div>
+    <div class="svag" id="sparat" style="margin-top:6px"></div>
+    <div class="ruta" id="andelinfo" hidden></div>
+  </div>
   <div class="siffror">
-    <div><b id="p7">{_pct(system['p_alla_ratt'], 2)}</b><span class="svag">{len(analys)} rätt</span></div>
-    <div><b id="p6">{_pct(system['p_minst'].get(len(analys) - 1), 1)}</b><span class="svag">minst {len(analys) - 1} rätt</span></div>
-    <div><b id="p5">{_pct(system['p_minst'].get(len(analys) - 2), 1)}</b><span class="svag">minst {len(analys) - 2} rätt</span></div>
+    <div><b id="p7">{_pct(system['p_alla_ratt'], 2)}</b><span class="svag">{k} rätt</span></div>
+    <div><b id="p6">{_pct(system['p_minst'].get(k - 1), 1)}</b><span class="svag">minst {k - 1}</span></div>
+    <div><b id="p5">{_pct(system['p_minst'].get(k - 2), 1)}</b><span class="svag">minst {k - 2}</span></div>
   </div>
-  <div class="svag" id="vk" style="margin-top:8px"></div>
-  <div class="rektext" id="rektext" hidden></div>
-  <div class="svag" id="meta" style="margin-top:8px"></div>
+  <div class="svag" id="vk"></div>
+  <div class="svag" id="meta"></div>
+  <div id="avdelningar" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
-<div id="avdelningar"></div>
-<footer>Chans = vinstchans enligt vinnaroddsen, justerad med historiken från liknande lopp. Form, tider, kusk m.m. visas som motivering.
-Folket = andel av {_e(omg['spelform'])}-spelet. SKRÄLLCHANS = analysen ser stor chans att en lågt spelad häst vinner;
-systemet tar då med den häst som har bäst värde. SPELA SÄKERT = låg skrällchans, favoriten bär.
-Det här är statistik, inga garantier. Spela med pengar du har råd att förlora – stödlinjen.se.</footer>
+<section id="flik-hastar" class="inneh" hidden><div id="hastlista" style="display:flex;flex-direction:column;gap:12px"></div></section>
+<section id="flik-historik" class="inneh" hidden><div id="historiklista" style="display:flex;flex-direction:column;gap:12px"></div></section>
+
+<footer>Odds = vinnaroddsen. Chans = vinstchans enligt oddsen, justerad med historiken från liknande lopp; form, tider, kusk m.m. visas som motivering.
+Folket = andel av {_e(omg['spelform'])}-spelet. SKRÄLL = stor chans att en lågt spelad häst vinner – systemet garderar med den som har bäst värde.
+Historiken räknar om varje rättad omgång för alla nivåer och insatser med ATG:s utdelning. Statistik, inga garantier. Spela med pengar du har råd att förlora – stödlinjen.se.</footer>
 </main>
 <script type="application/json" id="data">{data}</script>
 <script>{JS}</script>

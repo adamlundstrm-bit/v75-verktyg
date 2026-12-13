@@ -41,7 +41,7 @@ jobs:
           # bara tillåtna kommandon
           case "$CMD" in
             auto*|analys*|historik*|utvardera*) [[ "$CMD" == *--supabase* ]] || CMD="$CMD --supabase" ;;
-            backtest*|demo*) ;;
+            backtest*|demo*|radata*) ;;
             *) echo "Okänt kommando: $CMD"; exit 1 ;;
           esac
           echo "Kör: python v75.py $CMD"

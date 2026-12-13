@@ -509,3 +509,53 @@ class TestSchema(unittest.TestCase):
             Klocka.nu = self.t("2026-12-24T07:17:00")
             huvud.main(["auto"])
             self.assertIn("rätt", ut.getvalue())
+
+
+class TestResultat(unittest.TestCase):
+    from v75verktyg import resultat as res
+
+    def test_utdelning_fran_atg(self):
+        """Riktig struktur från ATG (V75 12 dec 2026): utdelning i öre per rad."""
+        spel = {"pools": {"V75": {"result": {"payouts": {
+            "5": {"systems": 970373, "payout": 2200}, "6": {"systems": 69858, "payout": 15400},
+            "7": {"systems": 2145, "payout": 1076400}}}}}}
+        self.assertEqual(tolkning.tolka_utdelning(spel, "V75"), {"5": 22.0, "6": 154.0, "7": 10764.0})
+        self.assertIsNone(tolkning.tolka_utdelning({"pools": {}}, "V75"))
+
+    def test_rader_och_vinst(self):
+        valda, rad = [[1], [2, 3], [4, 5, 6]], [1, 9, 4]
+        self.assertEqual(self.res.rader_per_antal_ratt(valda, rad), {1: 4, 2: 2})
+        self.assertEqual(self.res.vinst([[1], [2, 3], [4, 5, 6]], [1, 2, 4], {"3": 100, "2": 10}), 130.0)
+        self.assertIsNone(self.res.vinst(valda, rad, None))
+        # summan av rader = systemets storlek
+        self.assertEqual(sum(self.res.rader_per_antal_ratt(valda, rad).values()), 6)
+
+    def test_forslag_resultat(self):
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=31, avgjord=True), "V75")
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        forslag = {"analys": [[{k: h.get(k) for k in ("nr", "namn", "p", "v_andel")} for h in a] for a in analys],
+                   "forutsattningar": [{"signal": system.lopp_signal(a)} for a in analys]}
+        rad = [tolkning.vinnare(l) for l in omg["lopp"]]
+        r = self.res.forslag_resultat(forslag, {"ratt_rad": rad, "utdelning": {"7": 5000, "6": 100, "5": 10}})
+        for niva in ("saker", "standard", "hog"):
+            for ins, c in r["grid"][niva].items():
+                self.assertLessEqual(c["kostnad"], float(ins) + 1e-9)
+                self.assertTrue(0 <= c["ratt"] <= 7)
+                self.assertGreaterEqual(c["vinst"], 0)
+                if c["ratt"] < 5:
+                    self.assertEqual(c["vinst"], 0)
+        self.assertIsNone(self.res.forslag_resultat(forslag, {}))
+        self.assertIsNone(self.res.forslag_resultat({"analys": []}, {"ratt_rad": rad}))
+
+    def test_rapport_har_historik(self):
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=32), "V75")
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        s = system.bygg_system(analys)
+        hist = [{"spel_id": "X", "datum": "2026-12-05", "bana": "Åby", "ratt_rad": [1] * 7,
+                 "utdelning": None, "grid": {"saker": {"100": {"ratt": 3, "vinst": None, "kostnad": 99.6, "rader": 166}}}}]
+        sida = rapport.html_rapport(omg, s, analys, [[] for _ in analys], {"historik": hist, "spelstopp": "15.00"})
+        data = json.loads(sida.split('<script type="application/json" id="data">')[1].split("</script>")[0])
+        self.assertEqual(data["omgangar"][0]["bana"], "Åby")
+        self.assertEqual(data["spelstopp"], "15.00")
+        for id_ in ('id="flik-forslag"', 'id="flik-hastar"', 'id="flik-historik"', 'id="kupong"'):
+            self.assertIn(id_, sida)
