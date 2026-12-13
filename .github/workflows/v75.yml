@@ -1,17 +1,17 @@
 name: V75
 
 on:
-  # Udda minuter: GitHub fördröjer ofta körningar på hela/halva timmar.
+  # Smart schema: "auto" körs två gånger i timmen och avgör själv om det är dags.
+  # Den hittar varje V75 oavsett veckodag (även jul/nyår och extraomgångar), analyserar
+  # ungefär varje timme de sista 8 timmarna före spelstopp, gör förhandsanalyser upp till
+  # 3 dygn innan och rättar alla avgjorda omgångar. Udda minuter = mindre kö hos GitHub.
   schedule:
-    - cron: "7 7 * * 6"     # lör 08:07 svensk vintertid: första förslag + första oddsbild
-    - cron: "23 9 * * 6"    # lör 10:23: ny oddsbild (för oddsrörelser)
-    - cron: "47 11 * * 6"   # lör 12:47: uppdaterat med senaste odds och spelprocent
-    - cron: "7 20 * * 6"    # lör 21:07: rätta mot facit
-    - cron: "7 3 * * 1"     # mån 04:07: fyll på historiken med veckans lopp
+    - cron: "17,47 5-21 * * *"   # 06:17–22:47 svensk vintertid (07:17–23:47 sommartid)
+    - cron: "37 2 * * *"         # 03:37: fyll på historiken med senaste veckans lopp
   workflow_dispatch:
     inputs:
       kommando:
-        description: "Kommando (t.ex. 'analys', 'historik --veckor 52', 'utvardera', 'backtest')"
+        description: "Kommando (t.ex. 'auto', 'analys', 'historik --veckor 52', 'utvardera', 'backtest')"
         required: true
         default: "analys"
 
@@ -34,14 +34,13 @@ jobs:
           MANUELLT: ${{ github.event.inputs.kommando }}
         run: |
           case "$SCHEMA_TID" in
-            "7 20 * * 6") CMD="utvardera" ;;
-            "7 3 * * 1")  CMD="historik --veckor 1" ;;
+            "37 2 * * *") CMD="historik --veckor 1" ;;
             "")           CMD="$MANUELLT" ;;
-            *)            CMD="analys" ;;
+            *)            CMD="auto" ;;
           esac
           # bara tillåtna kommandon
           case "$CMD" in
-            analys*|historik*|utvardera*) [[ "$CMD" == *--supabase* ]] || CMD="$CMD --supabase" ;;
+            auto*|analys*|historik*|utvardera*) [[ "$CMD" == *--supabase* ]] || CMD="$CMD --supabase" ;;
             backtest*|demo*) ;;
             *) echo "Okänt kommando: $CMD"; exit 1 ;;
           esac

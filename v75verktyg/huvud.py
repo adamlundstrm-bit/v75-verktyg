@@ -6,7 +6,7 @@ import math
 import os
 import sys
 
-from . import atg, config, historik, modell, rapport, supa, system as sysmod, tolkning, vader as vadermod
+from . import atg, config, historik, modell, rapport, schema, supa, system as sysmod, tolkning, vader as vadermod
 
 
 def logg(*a):
@@ -235,21 +235,17 @@ def _senaste_forslag_id():
     return None
 
 
-def cmd_utvardera(a):
-    spel_id = a.spel_id or _senaste_forslag_id()
-    if not spel_id:
-        logg("Hittar inget sparat förslag att utvärdera.")
-        return 1
+def _utvardera_ett(spel_id, till_supabase):
+    """Rättar ett förslag. Returnerar 0 = klart, 1 = inte avgjord än, 2 = fel."""
     forslag = _lasa_forslag(spel_id)
     omg = tolkning.tolka_omgang(atg.spelomgang(spel_id, max_alder_sek=60), spel_id.split("_")[0])
     vinnare = [tolkning.vinnare(l) for l in omg["lopp"]]
-    if any(v is None for v in vinnare):
-        logg("Omgången är inte avgjord än.")
+    if not vinnare or any(v is None for v in vinnare):
+        logg(f"{spel_id}: inte avgjord än.")
         return 1
     con = historik.db()
     historik.spara_omgang(con, omg)
-    rad = " - ".join(map(str, vinnare))
-    print(f"Rätt rad {spel_id}: {rad}")
+    print(f"Rätt rad {spel_id}: {' - '.join(map(str, vinnare))}")
     utfall = {"ratt_rad": vinnare}
     if forslag:
         ratt = sum(1 for v, valda in zip(vinnare, forslag["system"]) if v in valda)
@@ -258,7 +254,17 @@ def cmd_utvardera(a):
             if v not in valda:
                 print(f"  Miss avd {i + 1}: vinnare {v}, du hade {'-'.join(map(str, valda))}")
         utfall["ratt"] = ratt
-    if a.supabase:
+    lokal = os.path.join(config.DATA_MAPP, "forslag", f"{spel_id}.json")
+    if os.path.exists(lokal):
+        try:
+            with open(lokal, encoding="utf-8") as f:
+                d = json.load(f)
+            d["utfall"], d["ratt"] = utfall, utfall.get("ratt")
+            with open(lokal, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=1, default=str)
+        except (OSError, ValueError):
+            pass
+    if till_supabase:
         try:
             _pusha_historik(con, spel_id)
             if forslag:
@@ -267,6 +273,112 @@ def cmd_utvardera(a):
             logg(f"FEL Supabase: {e}")
             return 2
     return 0
+
+
+def _orattade(idag):
+    """Förslag vars omgång har varit men som inte rättats."""
+    if supa.aktiv():
+        try:
+            r = supa._anrop("GET", "v75_forslag", None, None,
+                            {"select": "spel_id", "utfall": "is.null", "datum": f"lte.{idag}", "order": "datum.asc"})
+            return [x["spel_id"] for x in r or []]
+        except supa.SupabaseFel as e:
+            logg(f"Varning: kunde inte läsa förslag från Supabase: {e}")
+    mapp = os.path.join(config.DATA_MAPP, "forslag")
+    ut = []
+    if os.path.isdir(mapp):
+        for f in sorted(os.listdir(mapp)):
+            if not f.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(mapp, f), encoding="utf-8") as fh:
+                    d = json.load(fh)
+                if str(d.get("datum", "")) <= idag and not d.get("utfall") and not d["spel_id"].startswith("DEMO"):
+                    ut.append(d["spel_id"])
+            except (OSError, ValueError, KeyError):
+                pass
+    return ut
+
+
+def cmd_utvardera(a):
+    if a.spel_id:
+        return _utvardera_ett(a.spel_id, a.supabase)
+    idag = dt.date.today().isoformat()
+    lista = _orattade(idag)
+    if not lista:
+        sid = _senaste_forslag_id()
+        if not sid:
+            logg("Hittar inget sparat förslag att utvärdera.")
+            return 1
+        lista = [sid]
+    kod = 0
+    for sid in lista:
+        try:
+            kod = max(kod, _utvardera_ett(sid, a.supabase))
+        except atg.HamtningsFel as e:
+            logg(f"{sid}: {e}")
+            kod = max(kod, 2)
+    return kod
+
+
+def _senast_analyserad(spel_id):
+    if supa.aktiv():
+        try:
+            r = supa._anrop("GET", "v75_forslag", None, None, {"select": "skapad", "spel_id": f"eq.{spel_id}"})
+            if r and r[0].get("skapad"):
+                return schema.tolka_tid(r[0]["skapad"])
+        except supa.SupabaseFel:
+            pass
+    sokvag = os.path.join(config.DATA_MAPP, "forslag", f"{spel_id}.json")
+    try:
+        with open(sokvag, encoding="utf-8") as f:
+            return schema.tolka_tid(json.load(f).get("skapad"))
+    except (OSError, ValueError):
+        return None
+
+
+def cmd_auto(a):
+    """Körs två gånger i timmen av GitHub. Rättar avgjorda omgångar och analyserar
+    nästa V75 när det är dags – oavsett veckodag (även jul- och extraomgångar)."""
+    nu = dt.datetime.now(schema.SVERIGE)
+    idag = nu.date().isoformat()
+
+    # 1. rätta det som är avgjort
+    for sid in _orattade(idag):
+        try:
+            _utvardera_ett(sid, a.supabase)
+        except atg.HamtningsFel as e:
+            logg(f"{sid}: {e}")
+
+    # 2. hitta nästa V75 (idag + 3 dagar framåt)
+    kommande = []
+    for i in range(0, 4):
+        d = (nu.date() + dt.timedelta(days=i)).isoformat()
+        for _form, sid in atg.spel_id_for_dag(d, [config.SPELFORM]):
+            try:
+                omg = tolkning.tolka_omgang(atg.spelomgang(sid, max_alder_sek=600), config.SPELFORM)
+            except atg.HamtningsFel as e:
+                logg(f"{sid}: {e}")
+                continue
+            stopp = schema.spelstopp(omg)
+            if stopp and stopp > nu:
+                kommande.append((stopp, sid, omg["bana"]))
+    if not kommande:
+        logg("Ingen V75 de närmaste dagarna.")
+        return 0
+    kommande.sort()
+    stopp, sid, bana = kommande[0]
+    logg(f"Nästa V75: {sid} ({bana}), spelstopp {stopp.astimezone(schema.SVERIGE):%a %d %b %H:%M}.")
+    if len(kommande) > 1:
+        logg("Därefter: " + ", ".join(f"{s.astimezone(schema.SVERIGE):%d/%m %H:%M} {b}" for s, _, b in kommande[1:]))
+
+    # 3. analysera om det är dags
+    kor, orsak = schema.beslut(nu, stopp, _senast_analyserad(sid))
+    logg(("Analyserar: " if kor else "Väntar: ") + orsak)
+    if not kor:
+        return 0
+    return cmd_analys(argparse.Namespace(spel_id=sid, datum=None, strategi=None, budget=config.BUDGET,
+                                         andelar=1, snabb=False, utan_vader=False, supabase=a.supabase))
 
 
 def _lopp_fran_db(con, spel_id):
@@ -488,6 +600,10 @@ def main(argv=None):
     ka.add_argument("--spara", action="store_true", help="Spara föreslagna vikter i v75verktyg/vikter.json")
     ka.add_argument("--tvinga", action="store_true", help="Spara även om förbättringen är osäker")
     ka.set_defaults(fn=cmd_kalibrera)
+
+    au = sub.add_parser("auto", help="Smart schema: rättar avgjorda omgångar och analyserar nästa V75 när det är dags")
+    au.add_argument("--supabase", action="store_true")
+    au.set_defaults(fn=cmd_auto)
 
     sy = sub.add_parser("synk", help="Synka historik med Supabase")
     sy.add_argument("riktning", choices=["upp", "ner"])

@@ -78,16 +78,19 @@ Kontrollera i Supabase under **Table Editor** att `hist_lopp` och `v75_forslag` 
    - `SUPABASE_SERVICE_KEY`
 3. Gå till **Actions** → aktivera workflows → **V75 → Run workflow** med kommandot `analys` som test.
 
-Schemat (i `.github/workflows/v75.yml`):
+Schemat (i `.github/workflows/v75.yml`) är **smart**: kommandot `auto` körs två gånger i timmen och avgör själv om det är dags. Det fungerar för **alla V75-omgångar oavsett veckodag**, även jul och nyår (WinterBurst), helgdagar och extraomgångar på vardagskvällar.
 
 | När | Vad |
 |---|---|
-| Lördag 08:07 | Första förslaget |
-| Lördag 12:47 | Uppdaterat med senaste odds och spelprocent (lämna in efter detta) |
-| Lördag 21:07 | Rättar mot facit |
-| Måndag 04:07 | Fyller på historiken |
+| 3 dygn – 8 h före spelstopp | Förhandsanalys, högst var 6:e timme |
+| Sista 8 timmarna | Ny analys ungefär varje timme (färska odds + oddsbilder) |
+| Sista 15 minuterna | Inget – för sent att lämna in |
+| Efter loppen | Alla avgjorda omgångar rättas automatiskt |
+| Varje natt 03:37 | Historiken fylls på |
 
-Tiderna gäller svensk vintertid. GitHub kör i UTC, så på sommartid blir allt en timme senare. Justera vid behov.
+Lämna in efter den senaste körningen före spelstopp. Tiden står överst i rapporten ("skapat …").
+
+GitHub kan fördröja schemalagda körningar, ibland upp till en timme eller mer. Därför körs `auto` ofta. En försenad körning missar ingenting, den tas igen vid nästa.
 
 > **Om ATG nekar GitHub (fel 403):** ATG kan blockera anrop från utländska servrar. Kör då samma kommandon från din egen dator i stället, med Schemaläggaren i Windows eller `cron` på Mac/Linux. Allt annat fungerar likadant, eftersom resultatet ändå hamnar i Supabase.
 
