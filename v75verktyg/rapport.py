@@ -27,8 +27,10 @@ def _e(t):
 def text_rapport(omg, system, analys, sammanfattningar, meta=None):
     meta = meta or {}
     signaler = meta.get("signaler") or [None] * len(analys)
+    ej_oppnat = bool(analys) and all(h.get("_marknad_kalla") == "ingen" for a in analys for h in a)
     rader = [
         f"{omg['spelform']} {omg['datum']} – {omg['bana']}",
+    ] + (["OBS: spelet har inte öppnat – inga odds eller spelprocent. Systemet nedan är inte ett riktigt förslag."] if ej_oppnat else []) + [
         f"Nivå: {system.get('niva_namn', system['strategi'])}   Rader: {system['rader']}   "
         f"Kostnad: {system['kostnad']:.2f} kr (insats max {system.get('budget', config.BUDGET):.0f} kr)",
         f"System: {systemrad(system)}",
@@ -90,6 +92,7 @@ def _data(omg, analys, sammanfattningar, meta):
         "sakertFavorit": SAKERT_FAVORIT,
         "skapad": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "spelstopp": meta.get("spelstopp", ""),
+        "marknadSaknas": bool(analys) and all(h.get("_marknad_kalla") == "ingen" for a in analys for h in a),
         "omgangar": meta.get("historik") or [],
         "historikInsatser": HISTORIK_INSATSER,
         "avd": avd,
@@ -173,6 +176,7 @@ ul.info{margin:4px 0 6px;padding-left:18px;color:var(--svag);font-size:12px}
 .totalt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
 .totalt div{background:var(--panel);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
 .totalt b{font:700 17px "Space Grotesk",sans-serif}.totalt .plus{color:var(--acc)}
+.oppnar{border-color:var(--skrall);background:var(--skrall-bg)}.oppnar h2{color:var(--skrall-text)}
 .tom{color:var(--svag);font-size:14px;text-align:center;padding:24px 8px}
 footer{font-size:11px;color:var(--svag);padding:6px 16px 0;line-height:1.5}
 [hidden]{display:none!important}
@@ -203,7 +207,8 @@ function hastRad(h, vald, avd, detalj) {
   const minus = (detalj ? h.minus : h.minus.slice(0, 1)).map(t => `<div class="minus">− ${esc(t)}</div>`).join("");
   const extra = detalj ? `<div class="mot">${[esc(h.kusk), h.spar ? "spår " + h.spar : "", h.distans ? h.distans + " m" : ""].filter(Boolean).join(" · ")}</div>` : "";
   const typ = vald ? (avd._antal === 1 ? "spik" : (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === h.nr ? "skrall" : "")) : "av";
-  return `<div class="hast">${bricka(h.nr, typ, true)}
+  const brickTyp = D.marknadSaknas ? "av" : typ;
+  return `<div class="hast">${bricka(h.nr, brickTyp, true)}
     <div class="namn"><b>${esc(h.namn)} ${tagg}</b>${extra}
       <div class="stapel"><span style="width:${Math.min(100, Math.round(h.p * 250))}%"></span></div>
       <div class="mot">${plus}${minus}</div></div>
@@ -211,6 +216,9 @@ function hastRad(h, vald, avd, detalj) {
 }
 
 function ritaForslag(s) {
+  const saknas = !!D.marknadSaknas;
+  for (const id of ["kupongkort", "siffror", "vk"]) document.getElementById(id).hidden = saknas;
+  document.getElementById("ejoppnat").hidden = !saknas;
   const kol = s.valda.map((v, i) => {
     const avd = D.avd[i], sig = avd.signal || {};
     const brickor = sortera(v).map(nr => bricka(nr, v.length === 1 ? "spik" : (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === nr ? "skrall" : ""))).join("");
@@ -241,7 +249,8 @@ function ritaForslag(s) {
     const sig = avd.signal || {};
     const oppen = oppenAvd === i + 1;
     let tagg = "";
-    if (v.length === 1) tagg = '<span class="tagg spik">SPIK</span>';
+    if (D.marknadSaknas) tagg = "";
+    else if (v.length === 1) tagg = '<span class="tagg spik">SPIK</span>';
     else if (sig.typ === "SKRÄLLCHANS") tagg = '<span class="tagg skrall">SKRÄLL</span>';
     else if (sig.typ === "SPELA SÄKERT") tagg = '<span class="tagg sakert">SÄKERT</span>';
     const info = [avd.bana, avd.distans ? avd.distans + " m" : "", avd.startmetod].filter(Boolean).join(" · ");
@@ -254,7 +263,7 @@ function ritaForslag(s) {
     }
     return `<div class="avd"><button type="button" data-avd="${i + 1}" aria-expanded="${oppen}">
       <span class="nr">Avd ${i + 1}</span>
-      <span class="mitt"><span class="rad">${sortera(v).join(" · ")}</span><span class="svag">${esc(info)}</span></span>
+      <span class="mitt"><span class="rad">${D.marknadSaknas ? avd.hastar.length + " startande" : sortera(v).join(" · ")}</span><span class="svag">${esc(info)}</span></span>
       ${tagg}<span class="pil" aria-hidden="true">${oppen ? "▴" : "▾"}</span></button>${kropp}</div>`;
   }).join("");
   document.getElementById("avdelningar").innerHTML = lista;
@@ -323,7 +332,8 @@ function ritaHistorik() {
 
 function rita() {
   const s = bygg(insats, niva);
-  document.getElementById("pris").innerHTML = `${krHel(s.kostnad)}<span>${s.rader.toLocaleString("sv-SE")} rader</span>`;
+  document.getElementById("pris").innerHTML = D.marknadSaknas ? `–<span>ej öppnat</span>`
+    : `${krHel(s.kostnad)}<span>${s.rader.toLocaleString("sv-SE")} rader</span>`;
   for (const b of document.querySelectorAll("#nivaer button")) b.classList.toggle("aktiv", b.dataset.niva === niva);
   for (const b of document.querySelectorAll("#flikknappar button")) {
     b.classList.toggle("aktiv", b.dataset.flik === flik);
@@ -376,7 +386,7 @@ function rita() {
     b.addEventListener("click", () => { flik = b.dataset.flik; lagra.skriv("flik", flik); rita(); window.scrollTo(0, 0); });
   }
   document.getElementById("rektext").textContent = D.rekText;
-  document.getElementById("rektext").hidden = !D.rekText;
+  document.getElementById("rektext").hidden = !D.rekText || D.marknadSaknas;
   document.getElementById("meta").innerHTML = [D.vader, D.historik].filter(Boolean).map(esc).join("<br>");
   document.getElementById("tidinfo").textContent =
     `Analys ${D.skapad.slice(11)}` + (D.spelstopp ? ` · lämna in före ${D.spelstopp}` : "");
@@ -514,7 +524,11 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
 </nav>
 
 <section id="flik-forslag" class="inneh">
-  <div class="kort">
+  <div class="kort oppnar" id="ejoppnat" hidden>
+    <h2>Spelet har inte öppnat än</h2>
+    <p class="svag" style="margin:6px 0 0;font-size:13px">Startlistan är klar, men det finns inga odds eller spelprocent ännu. Därför finns inget förslag – alla hästar skulle räknas som lika. Förslaget uppdateras automatiskt när spelet öppnar. Under ser du startlistan.</p>
+  </div>
+  <div class="kort" id="kupongkort">
     <div class="radhuvud"><h2>Din kupong</h2><span class="svag" id="tidinfo"></span></div>
     <div class="kupong" id="kupong">{''.join(f'<div class="kol"><span class="avdnr">A{i + 1}</span>' + ''.join(f'<span class="bricka">{n}</span>' for n in sorted(v)) + '</div>' for i, v in enumerate(system['valda']))}</div>
     <div class="forklaring"><span><i style="background:var(--acc)"></i>Spik</span><span><i style="border:2px solid var(--skrall)"></i>Skräll</span><span><i style="background:var(--text)"></i>Vald</span></div>
@@ -522,7 +536,7 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
     <div class="svag" id="sparat" style="margin-top:6px"></div>
     <div class="ruta" id="andelinfo" hidden></div>
   </div>
-  <div class="siffror">
+  <div class="siffror" id="siffror">
     <div><b id="p7">{_pct(system['p_alla_ratt'], 2)}</b><span class="svag">{k} rätt</span></div>
     <div><b id="p6">{_pct(system['p_minst'].get(k - 1), 1)}</b><span class="svag">minst {k - 1}</span></div>
     <div><b id="p5">{_pct(system['p_minst'].get(k - 2), 1)}</b><span class="svag">minst {k - 2}</span></div>
