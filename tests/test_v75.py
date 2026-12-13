@@ -444,3 +444,68 @@ class TestKalibrera(unittest.TestCase):
             r = kal.kor(omgangar, logg=lambda *a: None)
         self.assertGreater(r["nya_vikter"]["trend"], 0.2)
         self.assertLess(r["test"]["ny"], r["test"]["marknad"])
+
+
+class TestSchema(unittest.TestCase):
+    from v75verktyg import schema as sc
+
+    def t(self, s):
+        return self.sc.tolka_tid(s)
+
+    def test_tolka_tid(self):
+        self.assertEqual(self.t("2026-12-23T20:10:00").utcoffset(), dt.timedelta(hours=1))
+        self.assertEqual(self.t("2026-12-23T19:10:00Z").astimezone(self.sc.SVERIGE).hour, 20)
+        self.assertIsNone(self.t("skräp"))
+
+    def test_beslut(self):
+        stopp = self.t("2026-12-23T20:10:00")
+        b = self.sc.beslut
+        self.assertFalse(b(self.t("2026-12-19T10:00:00"), stopp, None)[0])            # > 72 h
+        self.assertTrue(b(self.t("2026-12-21T10:00:00"), stopp, None)[0])             # förhand, ingen tidigare
+        self.assertFalse(b(self.t("2026-12-21T10:00:00"), stopp, self.t("2026-12-21T07:00:00"))[0])  # < 6 h sedan
+        self.assertTrue(b(self.t("2026-12-23T13:00:00"), stopp, self.t("2026-12-23T12:00:00"))[0])   # speldag, 60 min
+        self.assertFalse(b(self.t("2026-12-23T13:00:00"), stopp, self.t("2026-12-23T12:30:00"))[0])  # 30 min sedan
+        self.assertFalse(b(self.t("2026-12-23T20:00:00"), stopp, None)[0])            # för nära
+        self.assertFalse(b(self.t("2026-12-23T21:00:00"), stopp, None)[0])            # efter
+
+    def test_spelstopp(self):
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=5), "V75")
+        self.assertEqual(self.sc.spelstopp(omg), self.t(omg["lopp"][0]["starttid"]))
+
+    def test_auto_hittar_vardagsomgang_och_ratta(self):
+        """Onsdag 23/12 kväll (Bollnäs-liknande): auto ska analysera på speldagen och sedan rätta."""
+        raw = testdata.skapa_omgang(datum="2026-12-23", bana="Bollnäs", bana_id=15, seed=55)
+        for i, r in enumerate(raw["races"]):
+            r["startTime"] = f"2026-12-23T{20 + i // 3:02d}:{10 + (i % 3) * 15:02d}:00"
+        avgjord = testdata.skapa_omgang(datum="2026-12-23", bana="Bollnäs", bana_id=15, seed=55, avgjord=True)
+        lage = {"avgjord": False}
+
+        def kal(d):
+            return {"games": {"V75": [{"id": raw["id"]}]}} if d == "2026-12-23" else {"games": {}}
+
+        def spel(sid, max_alder_sek=None):
+            return avgjord if lage["avgjord"] else raw
+
+        class Klocka(dt.datetime):
+            nu = None
+
+            @classmethod
+            def now(cls, tz=None):
+                return cls.nu.astimezone(tz) if tz else cls.nu
+
+        with mock.patch.object(atg, "kalender", kal), mock.patch.object(atg, "spelomgang", spel), \
+                mock.patch.object(atg, "start_detaljer", lambda lid, n, **k: testdata.skapa_start_detalj(n)), \
+                mock.patch("v75verktyg.vader.vader_for_lopp", lambda b, t: None), \
+                mock.patch.object(huvud.dt, "datetime", Klocka), \
+                mock.patch("sys.stdout", new=io.StringIO()) as ut, mock.patch("sys.stderr", new=io.StringIO()) as fel:
+            Klocka.nu = self.t("2026-12-23T14:17:00")
+            self.assertEqual(huvud.main(["auto"]), 0)
+            self.assertIn("Analyserar", fel.getvalue())
+            self.assertIn("System:", ut.getvalue())
+            Klocka.nu = self.t("2026-12-23T14:47:00")
+            huvud.main(["auto"])
+            self.assertIn("Väntar", fel.getvalue())
+            lage["avgjord"] = True
+            Klocka.nu = self.t("2026-12-24T07:17:00")
+            huvud.main(["auto"])
+            self.assertIn("rätt", ut.getvalue())
