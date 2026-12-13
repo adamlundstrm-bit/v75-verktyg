@@ -21,12 +21,43 @@ select{flex:1;height:40px;font:inherit;font-size:14px;padding:0 10px;border-radi
 #status{width:100%;max-width:640px;margin:4px auto 6px;padding:0 14px;box-sizing:border-box;color:var(--svag);font-size:12px}
 /* Rapporten scrollar själv i ramen, så att flikraden kan ligga kvar högst upp */
 iframe{display:block;width:100%;flex:1;min-height:0;border:0;background:var(--bg)}
+.ikonknapp{flex:none;width:44px;height:40px;border-radius:10px;border:1px solid var(--linje);background:var(--kort);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer}
+/* Guide: lägg till på hemskärmen */
+#guide{position:fixed;inset:0;z-index:50;background:rgba(5,10,18,.72);display:flex;align-items:flex-end;justify-content:center}
+#guide[hidden]{display:none}
+.ark{width:100%;max-width:520px;max-height:92dvh;overflow:auto;background:#0F1A2B;border:1px solid var(--linje);border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box}
+.ark h2{margin:0;font:700 20px "Space Grotesk",Inter,sans-serif}
+.ark .steg{font-size:12px;font-weight:700;color:#3DDC97;letter-spacing:.06em}
+.ark p{color:#C9D3E1;margin:6px 0 14px}
+.val{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.val button{min-height:84px;border-radius:16px;border:1px solid var(--linje);background:var(--kort);color:var(--text);font:600 16px Inter,sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:10px}
+.val button small{font-weight:500;font-size:12px;color:var(--svag)}
+.val button.trolig{border-color:#3DDC97}
+.lista{margin:4px 0 16px;padding:0;list-style:none;counter-reset:s}
+.lista li{counter-increment:s;display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #1B2840;color:#E9EEF5}
+.lista li:last-child{border-bottom:0}
+.lista li::before{content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:#3DDC97;color:#0B1320;font:700 14px "Space Grotesk",Inter,sans-serif;display:flex;align-items:center;justify-content:center}
+.lista b{color:#fff}
+.symbol{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:24px;padding:0 4px;border-radius:6px;background:#1F2C42;font-weight:700;vertical-align:-5px}
+.knapprad{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.knapprad button{min-height:48px;border-radius:14px;font:700 15px Inter,sans-serif;cursor:pointer}
+.primar{background:#3DDC97;color:#0B1320;border:0}
+.sekundar{background:transparent;color:var(--text);border:1px solid var(--linje)}
+.tillbaka{background:none;border:0;color:var(--svag);font:600 14px Inter,sans-serif;padding:8px 0;cursor:pointer;min-height:44px}
+.not{font-size:12px;color:var(--svag);margin:0 0 12px}
 </style>
 </head>
 <body>
-<header><select id="val" aria-label="Välj omgång"></select></header>
+<header><select id="val" aria-label="Välj omgång"></select>
+<button type="button" class="ikonknapp" id="oppnaGuide" aria-label="Lägg till på hemskärmen">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 8v6M9 11h6"/></svg>
+</button></header>
 <div id="status">Laddar …</div>
 <iframe id="rapport" title="Rapport" sandbox="allow-scripts"></iframe>
+
+<div id="guide" role="dialog" aria-modal="true" aria-labelledby="guideRubrik" hidden>
+  <div class="ark" id="guideArk"></div>
+</div>
 <script>
 // Fyll i från Supabase → Project Settings → API (publishable/anon-nyckeln, ALDRIG secret/service_role)
 const SUPABASE_URL = "https://bcswidmnfuevpzuwkexu.supabase.co";
@@ -49,8 +80,7 @@ function visa(i) {
   const p = poster[i];
   if (!p) return;
   ram.srcdoc = p.html || "<p>Ingen rapport sparad.</p>";
-  const utfall = p.ratt == null ? "ej avgjord" : `${p.ratt} rätt`;
-  status.textContent = `${p.systemrad} · ${Number(p.kostnad).toFixed(2).replace(".", ",")} kr · ${utfall}`;
+  status.textContent = p.ratt == null ? "Ej avgjord" : `Rättad: ${p.ratt} rätt`;
 }
 
 // Rapporten skickar sin höjd hit (den körs isolerat i en sandlåda)
@@ -73,6 +103,119 @@ val.addEventListener("change", () => visa(val.selectedIndex));
     status.textContent = "Kunde inte läsa från Supabase: " + e.message + ". Kontrollera URL och nyckel högst upp i filen.";
   }
 })();
+
+// ---------- Guide: lägg till på hemskärmen ----------
+const GUIDE = {
+  iphone: {
+    namn: "iPhone",
+    webblasare: {
+      safari: { namn: "Safari", steg: [
+        'Tryck på <b>dela-ikonen</b> <span class="symbol"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg></span> (fyrkant med pil uppåt). Ser du den inte, tryck först på <span class="symbol">⋯</span> längst ner.',
+        'Scrolla ner i menyn och tryck på <b>Lägg till på hemskärmen</b>. Hittar du det inte, tryck på <b>Visa fler</b> först.',
+        'Kontrollera att namnet är <b>V75</b> och tryck på <b>Lägg till</b> uppe till höger.',
+        'Klart! Öppna V75 från den gröna ikonen på hemskärmen.'] },
+      chrome: { namn: "Chrome", steg: [
+        'Tryck på <b>dela-ikonen</b> <span class="symbol"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg></span> i adressfältet högst upp till höger. Ser du den inte, tryck på <span class="symbol">⋯</span> och välj <b>Dela</b>.',
+        'Scrolla ner och tryck på <b>Lägg till på hemskärmen</b>.',
+        'Kontrollera att namnet är <b>V75</b> och tryck på <b>Lägg till</b>.',
+        'Klart! Öppna V75 från den gröna ikonen på hemskärmen.'],
+        not: 'Saknas "Lägg till på hemskärmen"? Öppna samma länk i Safari och följ Safari-guiden.' },
+    },
+  },
+  samsung: {
+    namn: "Samsung",
+    webblasare: {
+      samsung: { namn: "Samsung Internet", steg: [
+        'Tryck på <b>menyn</b> <span class="symbol">☰</span> (tre streck) längst ner till höger.',
+        'Tryck på <b>Lägg till sida i</b> och välj <b>Startskärm</b>. Ser du i stället en ikon för <b>Installera</b> i adressfältet kan du trycka på den.',
+        'Tryck på <b>Lägg till</b> och bekräfta.',
+        'Klart! Öppna V75 från den gröna ikonen på startskärmen.'] },
+      chrome: { namn: "Chrome", steg: [
+        'Tryck på <b>menyn</b> <span class="symbol">⋮</span> (tre prickar) uppe till höger.',
+        'Tryck på <b>Installera app</b> eller <b>Lägg till på startskärmen</b>.',
+        'Tryck på <b>Installera</b> eller <b>Lägg till</b> och bekräfta.',
+        'Klart! Öppna V75 från den gröna ikonen på startskärmen.'] },
+    },
+  },
+};
+
+const guide = document.getElementById("guide");
+const ark = document.getElementById("guideArk");
+const guideLagra = {
+  dold() { try { return localStorage.getItem("v75_guide_dold") === "1"; } catch (e) { return false; } },
+  dolj() { try { localStorage.setItem("v75_guide_dold", "1"); } catch (e) {} },
+};
+const arApp = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+const ua = navigator.userAgent;
+const troligEnhet = /iPhone|iPad|iPod/.test(ua) ? "iphone" : (/Android/.test(ua) ? "samsung" : null);
+const troligWebblasare = /SamsungBrowser/.test(ua) ? "samsung" : (/CriOS|Chrome/.test(ua) ? "chrome" : (/Safari/.test(ua) ? "safari" : null));
+let valdEnhet = null;
+
+function knappar() {
+  return `<div class="knapprad">
+    <button type="button" class="sekundar" data-g="stang">Stäng</button>
+    <button type="button" class="sekundar" data-g="dolj">Visa inte igen</button>
+  </div>`;
+}
+
+function steg1() {
+  ark.innerHTML = `<div class="steg">STEG 1 AV 3</div>
+    <h2 id="guideRubrik">Lägg V75 på hemskärmen</h2>
+    <p>Då öppnas förslaget med ett tryck, i helskärm. Vilken telefon har du?</p>
+    <div class="val">
+      <button type="button" data-g="enhet" data-v="iphone" class="${troligEnhet === "iphone" ? "trolig" : ""}">iPhone<small>Apple</small></button>
+      <button type="button" data-g="enhet" data-v="samsung" class="${troligEnhet === "samsung" ? "trolig" : ""}">Samsung<small>och andra Android</small></button>
+    </div>${knappar()}`;
+}
+
+function steg2() {
+  const e = GUIDE[valdEnhet];
+  const val = Object.entries(e.webblasare).map(([k, w]) =>
+    `<button type="button" data-g="webb" data-v="${k}" class="${troligWebblasare === k ? "trolig" : ""}">${w.namn}</button>`).join("");
+  ark.innerHTML = `<div class="steg">STEG 2 AV 3</div>
+    <h2 id="guideRubrik">Vilken webbläsare använder du?</h2>
+    <p>Den du har öppen just nu på din ${e.namn}.</p>
+    <div class="val">${val}</div>
+    <button type="button" class="tillbaka" data-g="till1">‹ Tillbaka</button>${knappar()}`;
+}
+
+function steg3(webb) {
+  const w = GUIDE[valdEnhet].webblasare[webb];
+  ark.innerHTML = `<div class="steg">STEG 3 AV 3</div>
+    <h2 id="guideRubrik">${GUIDE[valdEnhet].namn} · ${w.namn}</h2>
+    <ol class="lista">${w.steg.map(s => `<li><span>${s}</span></li>`).join("")}</ol>
+    ${w.not ? `<p class="not">${w.not}</p>` : ""}
+    <div class="knapprad">
+      <button type="button" class="primar" data-g="dolj">Klart – visa inte igen</button>
+      <button type="button" class="sekundar" data-g="stang">Stäng, visa nästa gång</button>
+    </div>
+    <button type="button" class="tillbaka" data-g="till2">‹ Tillbaka</button>`;
+}
+
+function oppnaGuide() {
+  valdEnhet = null;
+  steg1();
+  guide.hidden = false;
+  ark.querySelector("button")?.focus();
+}
+function stangGuide() { guide.hidden = true; }
+
+ark.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-g]");
+  if (!b) return;
+  const g = b.dataset.g;
+  if (g === "enhet") { valdEnhet = b.dataset.v; steg2(); }
+  else if (g === "webb") steg3(b.dataset.v);
+  else if (g === "till1") steg1();
+  else if (g === "till2") steg2();
+  else if (g === "stang") stangGuide();
+  else if (g === "dolj") { guideLagra.dolj(); stangGuide(); }
+});
+guide.addEventListener("click", (ev) => { if (ev.target === guide) stangGuide(); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !guide.hidden) stangGuide(); });
+document.getElementById("oppnaGuide").addEventListener("click", oppnaGuide);
+if (arApp()) document.getElementById("oppnaGuide").hidden = true;
+else if (!guideLagra.dold()) setTimeout(oppnaGuide, 600);
 </script>
 </body>
 </html>
