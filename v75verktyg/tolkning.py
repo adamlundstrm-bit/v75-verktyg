@@ -182,6 +182,7 @@ def tolka_omgang(spel, spelform):
         })
     banor = sorted({l["bana"] for l in lopp_lista if l["bana"]})
     return {
+        "utdelning": tolka_utdelning(spel, spelform),
         "id": spel.get("id"),
         "spelform": spelform,
         "datum": datum,
@@ -190,6 +191,22 @@ def tolka_omgang(spel, spelform):
         "omsattning": tal(g(spel, "pools", spelform, "turnover")),
         "lopp": lopp_lista,
     }
+
+
+def tolka_utdelning(spel, spelform):
+    """Utdelning per rad i kr för 7/6/5 rätt (ATG lagrar öre). None om omgången inte är klar.
+    0 kr = ingen utdelning på den nivån (t.ex. jackpot)."""
+    payouts = g(spel, "pools", spelform, "result", "payouts")
+    if not isinstance(payouts, dict) or not payouts:
+        return None
+    ut = {}
+    for k, v in payouts.items():
+        belopp = tal(v.get("payout") if isinstance(v, dict) else v)
+        try:
+            ut[str(int(k))] = round(belopp / 100.0, 2) if belopp is not None else 0.0
+        except (TypeError, ValueError):
+            continue
+    return ut or None
 
 
 def vinnare(lopp):

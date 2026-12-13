@@ -4,14 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>V75-förslag</title>
+<meta name="theme-color" content="#0B1320">
 <style>
-:root{--bg:#f6f5f2;--kort:#fff;--text:#1d1d1f;--svag:#6b6b70;--linje:#e4e2dc;--acc:#1f6f4a}
-@media (prefers-color-scheme:dark){:root{--bg:#121214;--kort:#1c1c1f;--text:#ececef;--svag:#9a9aa2;--linje:#2c2c31;--acc:#5cc28f}}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-header{max-width:720px;margin:0 auto;padding:12px 14px 0;display:flex;gap:8px;align-items:center}
-select{flex:1;font:inherit;padding:8px;border-radius:10px;border:1px solid var(--linje);background:var(--kort);color:var(--text)}
-#status{max-width:720px;margin:6px auto;padding:0 14px;color:var(--svag);font-size:13px}
-iframe{display:block;width:100%;border:0;min-height:80vh}
+:root{--bg:#0B1320;--kort:#13213A;--text:#E9EEF5;--svag:#9AA8BC;--linje:#2A3A55}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;height:100dvh}
+header{width:100%;max-width:640px;margin:0 auto;padding:8px 12px 0;box-sizing:border-box;display:flex;gap:8px;align-items:center}
+select{flex:1;height:40px;font:inherit;font-size:14px;padding:0 10px;border-radius:10px;border:1px solid var(--linje);background:var(--kort);color:var(--text)}
+#status{width:100%;max-width:640px;margin:4px auto 6px;padding:0 14px;box-sizing:border-box;color:var(--svag);font-size:12px}
+/* Rapporten scrollar själv i ramen, så att flikraden kan ligga kvar högst upp */
+iframe{display:block;width:100%;flex:1;min-height:0;border:0;background:var(--bg)}
 </style>
 </head>
 <body>
@@ -46,9 +48,7 @@ function visa(i) {
 
 // Rapporten skickar sin höjd hit (den körs isolerat i en sandlåda)
 window.addEventListener("message", (e) => {
-  if (e.source === ram.contentWindow && e.data && typeof e.data.v75hojd === "number") {
-    ram.style.height = Math.min(e.data.v75hojd + 40, 40000) + "px";
-  }
+  // Ramen fyller skärmen och rapporten scrollar själv; höjdmeddelanden behövs inte längre.
 });
 val.addEventListener("change", () => visa(val.selectedIndex));
 

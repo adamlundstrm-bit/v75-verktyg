@@ -178,6 +178,9 @@ def cmd_analys(a):
     strategi = a.strategi or sysmod.rekommenderad_niva(signaler)[0]
     sys_ = sysmod.bygg_system(analys, strategi, budget=a.budget, signaler=signaler)
     meta = _meta(con, omg, stats)
+    meta["historik"] = historik_for_rapport(_rattade_forslag())
+    stopp = schema.spelstopp(omg)
+    meta["spelstopp"] = stopp.astimezone(schema.SVERIGE).strftime("%H.%M") if stopp else ""
     html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
     post = _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
     print(rapport.text_rapport(omg, sys_, analys, summor, meta))
@@ -246,7 +249,10 @@ def _utvardera_ett(spel_id, till_supabase):
     con = historik.db()
     historik.spara_omgang(con, omg)
     print(f"Rätt rad {spel_id}: {' - '.join(map(str, vinnare))}")
-    utfall = {"ratt_rad": vinnare}
+    utfall = {"ratt_rad": vinnare, "utdelning": omg.get("utdelning")}
+    if omg.get("utdelning"):
+        u = omg["utdelning"]
+        print("Utdelning per rad: " + ", ".join(f"{k} rätt {u[k]:.0f} kr" for k in sorted(u, reverse=True)))
     if forslag:
         ratt = sum(1 for v, valda in zip(vinnare, forslag["system"]) if v in valda)
         print(f"Ditt system ({forslag['systemrad']}): {ratt} av {len(vinnare)} rätt")
@@ -321,6 +327,68 @@ def cmd_utvardera(a):
     return kod
 
 
+def _komplettera_utdelning():
+    """Lägger till ATG:s utdelning på rättade omgångar som saknar den (t.ex. rättade före denna funktion)."""
+    if not supa.aktiv():
+        return
+    try:
+        rader = supa._anrop("GET", "v75_forslag", None, None,
+                            {"select": "spel_id,utfall", "utfall": "not.is.null", "order": "datum.desc", "limit": "20"})
+    except supa.SupabaseFel:
+        return
+    for r in rader or []:
+        utf = r.get("utfall") or {}
+        if utf.get("utdelning") or not utf.get("ratt_rad"):
+            continue
+        try:
+            sid = r["spel_id"]
+            omg = tolkning.tolka_omgang(atg.spelomgang(sid, max_alder_sek=None), sid.split("_")[0])
+            if omg.get("utdelning"):
+                supa.uppdatera("v75_forslag", "spel_id", sid, {"utfall": {**utf, "utdelning": omg["utdelning"]}})
+                logg(f"Utdelning tillagd för {sid}.")
+        except (atg.HamtningsFel, supa.SupabaseFel) as e:
+            logg(f"{r.get('spel_id')}: {e}")
+
+
+def _rattade_forslag(antal=12):
+    """De senast rättade förslagen (Supabase, annars lokala filer)."""
+    if supa.aktiv():
+        try:
+            return supa._anrop("GET", "v75_forslag", None, None, {
+                "select": "spel_id,datum,bana,analys,forutsattningar,utfall",
+                "utfall": "not.is.null", "order": "datum.desc", "limit": str(antal)}) or []
+        except supa.SupabaseFel as e:
+            logg(f"Varning: kunde inte läsa historik från Supabase: {e}")
+    ut = []
+    mapp = os.path.join(config.DATA_MAPP, "forslag")
+    if os.path.isdir(mapp):
+        for f in os.listdir(mapp):
+            if f.endswith(".json") and not f.startswith("DEMO"):
+                try:
+                    with open(os.path.join(mapp, f), encoding="utf-8") as fh:
+                        d = json.load(fh)
+                    if d.get("utfall"):
+                        ut.append(d)
+                except (OSError, ValueError):
+                    pass
+    ut.sort(key=lambda d: str(d.get("datum")), reverse=True)
+    return ut[:antal]
+
+
+def historik_for_rapport(forslag_lista):
+    from . import resultat
+    ut = []
+    for f in forslag_lista:
+        try:
+            r = resultat.forslag_resultat(f, f.get("utfall"))
+        except Exception as e:  # en trasig gammal post ska aldrig stoppa rapporten
+            logg(f"Hoppar över historik för {f.get('spel_id')}: {e}")
+            continue
+        if r:
+            ut.append({"spel_id": f["spel_id"], "datum": str(f.get("datum") or ""), "bana": f.get("bana") or "", **r})
+    return ut
+
+
 def _senast_analyserad(spel_id):
     if supa.aktiv():
         try:
@@ -343,7 +411,8 @@ def cmd_auto(a):
     nu = dt.datetime.now(schema.SVERIGE)
     idag = nu.date().isoformat()
 
-    # 1. rätta det som är avgjort
+    # 1. rätta det som är avgjort (och komplettera utdelning på äldre rättningar)
+    _komplettera_utdelning()
     for sid in _orattade(idag):
         try:
             _utvardera_ett(sid, a.supabase)
@@ -558,6 +627,19 @@ def cmd_demo(a):
     sys_ = sysmod.bygg_system(analys, a.strategi or sysmod.rekommenderad_niva(signaler)[0],
                               budget=a.budget, signaler=signaler)
     meta = _meta(con, omg, stats, "DEMO – påhittad data, inga riktiga hästar.")
+    # Exempelhistorik: tre påhittade, avgjorda omgångar
+    demo_hist = []
+    for vecka, utd in ((1, {"7": 10764.0, "6": 154.0, "5": 22.0}), (2, {"7": 0.0, "6": 412.0, "5": 41.0}),
+                       (3, {"7": 2350.0, "6": 61.0, "5": 9.0})):
+        d = (dt.date(2026, 12, 12) - dt.timedelta(days=7 * vecka)).isoformat()
+        ho = tolkning.tolka_omgang(testdata.skapa_omgang(d, seed=vecka + 100, avgjord=True), "V75")
+        ha = [modell.analysera_lopp(l) for l in ho["lopp"]]
+        demo_hist.append({"spel_id": f"DEMO_{d}", "datum": d, "bana": "Solvalla (demo)",
+                          "analys": [[{k: h.get(k) for k in ("nr", "namn", "p", "v_andel", "p_marknad")} for h in avd] for avd in ha],
+                          "forutsattningar": [{"signal": sysmod.lopp_signal(h)} for h in ha],
+                          "utfall": {"ratt_rad": [tolkning.vinnare(l) for l in ho["lopp"]], "utdelning": utd}})
+    meta["historik"] = historik_for_rapport(demo_hist)
+    meta["spelstopp"] = "15.00"
     html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
     _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
     print(rapport.text_rapport(omg, sys_, analys, summor, meta))
