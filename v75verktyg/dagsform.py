@@ -231,5 +231,6 @@ def berakna(h, lopp, datum, kontext=None):
         "varden": {"vila": v, "trend": trend, "tranarform": tform, "kuskform": kform,
                    "kuskbyte": kb, "bana_distans": bd, "oddsrorelse": rorelse},
         "plus": plus, "minus": minus,
-        "fakta": {"dagar_sedan_start": dagar, "starter_60d": st60},
+        "fakta": {"dagar_sedan_start": dagar, "starter_60d": st60,
+                  "odds_forr": (snap or {}).get("odds"), "odds_forr_tid": (snap or {}).get("tid")},
     }

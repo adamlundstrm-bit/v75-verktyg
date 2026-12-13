@@ -61,6 +61,13 @@ def text_rapport(omg, system, analys, sammanfattningar, meta=None):
     return "\n".join(rader)
 
 
+def _klocka(iso):
+    """UTC-tid från oddsbilden -> svensk klocktid, t.ex. '08.07'."""
+    from .schema import SVERIGE, tolka_tid
+    t = tolka_tid(iso)
+    return t.astimezone(SVERIGE).strftime("%H.%M") if t else ""
+
+
 def _data(omg, analys, sammanfattningar, meta):
     signaler = meta.get("signaler") or [None] * len(analys)
     avd = []
@@ -80,6 +87,8 @@ def _data(omg, analys, sammanfattningar, meta):
                 "p": round(h["p"], 5),
                 "a": round(h["v_andel"], 5) if h.get("v_andel") is not None else None,
                 "odds": h.get("odds"),
+                "oddsForr": (h.get("dagsform") or {}).get("odds_forr"),
+                "oddsForrTid": _klocka((h.get("dagsform") or {}).get("odds_forr_tid")),
                 "plus": h["motivering"]["plus"], "minus": h["motivering"]["minus"],
             } for h in hastar],
         })
@@ -92,6 +101,7 @@ def _data(omg, analys, sammanfattningar, meta):
         "sakertFavorit": SAKERT_FAVORIT,
         "skapad": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "spelstopp": meta.get("spelstopp", ""),
+        "spelstoppIso": meta.get("spelstopp_iso", ""),
         "marknadSaknas": bool(analys) and all(h.get("_marknad_kalla") == "ingen" for a in analys for h in a),
         "omgangar": meta.get("historik") or [],
         "historikInsatser": HISTORIK_INSATSER,
@@ -110,7 +120,7 @@ main{max-width:640px;margin:0 auto;padding-bottom:32px}
 .topp{padding:16px 16px 12px;background:var(--panel);border-bottom:1px solid var(--kant)}
 .topp h1{margin:2px 0 2px;font:700 22px "Space Grotesk",sans-serif;letter-spacing:-.01em}
 .svag{color:var(--svag);font-size:12px}
-.kontroller{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.kontroller{display:grid;grid-template-columns:1fr;gap:8px;margin-top:12px}
 .kontroller label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:var(--svag);letter-spacing:.04em}
 select,input[type=number]{height:44px;border-radius:12px;border:1px solid #2A3A55;background:var(--kort);color:var(--text);font-weight:600;font-size:15px;padding:0 10px;width:100%}
 #egenrad{grid-column:1/-1}
@@ -128,7 +138,7 @@ select,input[type=number]{height:44px;border-radius:12px;border:1px solid #2A3A5
 .kort h2{margin:0;font:700 16px "Space Grotesk",sans-serif}
 .radhuvud{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .kupong{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px;align-items:start}
-.kupong .kol{display:flex;flex-direction:column;align-items:center;gap:6px}
+.kupong .kol{display:flex;flex-direction:column;align-items:center;gap:0}
 .kupong .avdnr{font-size:11px;font-weight:700;color:var(--svag)}
 .bricka{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 15px "Space Grotesk",sans-serif;background:var(--text);color:var(--acc-text)}
 .bricka.spik{background:var(--acc)}
@@ -177,6 +187,17 @@ ul.info{margin:4px 0 6px;padding-left:18px;color:var(--svag);font-size:12px}
 .totalt div{background:var(--panel);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
 .totalt b{font:700 17px "Space Grotesk",sans-serif}.totalt .plus{color:var(--acc)}
 .oppnar{border-color:var(--skrall);background:var(--skrall-bg)}.oppnar h2{color:var(--skrall-text)}
+.nedrakning{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;font-weight:600;padding:5px 10px;border-radius:999px;background:#10291F;color:#CFF5E2}
+.nedrakning.snart{background:var(--skrall-bg);color:var(--skrall-text);border:1px solid var(--skrall)}
+.nedrakning.stangt{background:var(--kort);color:var(--svag)}
+.nedrakning i{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+.oddsrad{display:inline-flex;align-items:baseline;gap:4px}
+.hoger .pil-ner{color:var(--acc);font-size:13px}.hoger .pil-upp{color:var(--minus);font-size:13px}
+.brickknapp{padding:0;border:0;background:none;border-radius:50%;cursor:pointer;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center}
+.brickknapp:active .bricka{transform:scale(.92)}
+.brickknapp:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+@keyframes blink{0%{background:rgba(61,220,151,.28)}100%{background:transparent}}
+.hast.blink{animation:blink 1.6s ease-out;border-radius:10px}
 .tom{color:var(--svag);font-size:14px;text-align:center;padding:24px 8px}
 footer{font-size:11px;color:var(--svag);padding:6px 16px 0;line-height:1.5}
 [hidden]{display:none!important}
@@ -197,6 +218,38 @@ function bricka(nr, typ, liten) {
   return `<span class="bricka${typ ? " " + typ : ""}${liten ? " liten" : ""}">${nr}</span>`;
 }
 
+// Oddsrörelse sedan dagens första oddsbild: ↓ = oddset har sjunkit (hästen spelas ner), ↑ = stigit
+function oddsKvot(h) {
+  return (h.odds && h.oddsForr && h.oddsForr > 0) ? h.odds / h.oddsForr : null;
+}
+function oddsPil(h) {
+  const k = oddsKvot(h);
+  if (k == null) return "";
+  if (k <= 0.87) return `<span class="pil-ner" title="Oddset har sjunkit" aria-label="Oddset har sjunkit">▼</span>`;
+  if (k >= 1.15) return `<span class="pil-upp" title="Oddset har stigit" aria-label="Oddset har stigit">▲</span>`;
+  return "";
+}
+function oddsFran(h) {
+  const k = oddsKvot(h);
+  if (k == null || (k > 0.87 && k < 1.15)) return "";
+  return `<span>från ${decimal(h.oddsForr)}${h.oddsForrTid ? " (" + h.oddsForrTid + ")" : ""}</span>`;
+}
+
+function nedrakning() {
+  const el = document.getElementById("nedrakning");
+  if (!D.spelstoppIso) { el.hidden = true; return; }
+  const kvar = (new Date(D.spelstoppIso) - new Date()) / 60000;
+  if (!Number.isFinite(kvar)) { el.hidden = true; return; }
+  el.hidden = false;
+  el.className = "nedrakning" + (kvar <= 0 ? " stangt" : kvar <= 30 ? " snart" : "");
+  let txt;
+  if (kvar <= 0) txt = "Spelstopp har passerat";
+  else if (kvar < 60) txt = `Spelstopp om ${Math.ceil(kvar)} min`;
+  else if (kvar < 48 * 60) txt = `Spelstopp om ${Math.floor(kvar / 60)} h ${Math.floor(kvar % 60)} min`;
+  else txt = `Spelstopp om ${Math.round(kvar / 1440)} dagar`;
+  el.innerHTML = `<i aria-hidden="true"></i>${txt}`;
+}
+
 function hastRad(h, vald, avd, detalj) {
   const sig = avd.signal || {};
   let tagg = "";
@@ -208,11 +261,11 @@ function hastRad(h, vald, avd, detalj) {
   const extra = detalj ? `<div class="mot">${[esc(h.kusk), h.spar ? "spår " + h.spar : "", h.distans ? h.distans + " m" : ""].filter(Boolean).join(" · ")}</div>` : "";
   const typ = vald ? (avd._antal === 1 ? "spik" : (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === h.nr ? "skrall" : "")) : "av";
   const brickTyp = D.marknadSaknas ? "av" : typ;
-  return `<div class="hast">${bricka(h.nr, brickTyp, true)}
+  return `<div class="hast"${detalj ? "" : ` id="hast-${avd.nr}-${h.nr}"`}>${bricka(h.nr, brickTyp, true)}
     <div class="namn"><b>${esc(h.namn)} ${tagg}</b>${extra}
       <div class="stapel"><span style="width:${Math.min(100, Math.round(h.p * 250))}%"></span></div>
       <div class="mot">${plus}${minus}</div></div>
-    <div class="hoger"><b>${h.odds ? decimal(h.odds) : "–"}</b><span>chans ${pct(h.p)}</span><span>folket ${pct(h.a)}</span></div></div>`;
+    <div class="hoger"><span class="oddsrad">${oddsPil(h)}<b>${h.odds ? decimal(h.odds) : "–"}</b></span>${oddsFran(h)}<span>chans ${pct(h.p)}</span><span>folket ${pct(h.a)}</span></div></div>`;
 }
 
 function ritaForslag(s) {
@@ -221,22 +274,18 @@ function ritaForslag(s) {
   document.getElementById("ejoppnat").hidden = !saknas;
   const kol = s.valda.map((v, i) => {
     const avd = D.avd[i], sig = avd.signal || {};
-    const brickor = sortera(v).map(nr => bricka(nr, v.length === 1 ? "spik" : (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === nr ? "skrall" : ""))).join("");
+    const brickor = sortera(v).map(nr => `<button type="button" class="brickknapp" data-avd="${i + 1}" data-nr="${nr}" aria-label="Avdelning ${i + 1}, häst ${nr}">` +
+      bricka(nr, v.length === 1 ? "spik" : (sig.typ === "SKRÄLLCHANS" && sig.skrall_nr === nr ? "skrall" : "")) + "</button>").join("");
     return `<div class="kol"><span class="avdnr">A${i + 1}</span>${brickor}</div>`;
   }).join("");
   document.getElementById("kupong").innerHTML = kol;
+  for (const b of document.querySelectorAll("#kupong .brickknapp")) {
+    b.addEventListener("click", () => visaHast(Number(b.dataset.avd), Number(b.dataset.nr)));
+  }
   document.getElementById("kupongpris").innerHTML = `<b>${krHel(s.kostnad)}</b> <span class="svag">· ${s.rader.toLocaleString("sv-SE")} rader av max ${Math.floor(insats / D.radpris + 1e-9).toLocaleString("sv-SE")}</span>`;
   const spar = insats - s.kostnad;
   document.getElementById("sparat").textContent = (spar >= Math.max(5, insats * 0.12) && niva !== "saker")
     ? `${kr(spar)} av insatsen används inte – fler hästar hade sänkt värdet.` : "";
-  const andelRuta = document.getElementById("andelinfo");
-  if (andelar > 1) {
-    const perAndel = Math.ceil(s.kostnad / andelar * 100) / 100;
-    andelRuta.hidden = false;
-    andelRuta.innerHTML = `<b>${andelar} andelar à ${kr(perAndel)}</b> (budget ${kr(insats / andelar)} per person)` +
-      (perAndel * andelar > s.kostnad + 0.001 ? ` · ${kr(perAndel * andelar - s.kostnad)} över efter avrundning` : "") +
-      `<br>Vid vinst delas utdelningen lika: varje andel får 1/${andelar}.`;
-  } else andelRuta.hidden = true;
   document.getElementById("p7").textContent = pct(s.pAlla, 2);
   document.getElementById("p6").textContent = pct(s.p6, 1);
   document.getElementById("p5").textContent = pct(s.p5, 1);
@@ -275,6 +324,19 @@ function ritaForslag(s) {
       hojd();
     });
   }
+}
+
+// Tryck på en bricka i kupongen: fäll ut avdelningen och visa hästen
+function visaHast(avdNr, nr) {
+  oppenAvd = avdNr;
+  ritaForslag(bygg(insats, niva));
+  hojd();
+  const el = document.getElementById(`hast-${avdNr}-${nr}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("blink");
+  void el.offsetWidth;
+  el.classList.add("blink");
 }
 
 function ritaHastar(s) {
@@ -367,13 +429,6 @@ function rita() {
     if (!Number.isFinite(v) || v < D.radpris) return;
     insats = Math.min(v, D.maxInsats); lagra.skriv("insats", insats); rita();
   });
-  const and = document.getElementById("andelar");
-  and.value = andelar;
-  and.addEventListener("input", () => {
-    const v = Math.round(Number(and.value));
-    if (!Number.isFinite(v) || v < 1 || v > 100) return;
-    andelar = v; lagra.skriv("andelar", v); rita();
-  });
   const knappar = document.getElementById("nivaer");
   for (const [k, v] of Object.entries(D.nivaer)) {
     const b = document.createElement("button");
@@ -391,6 +446,8 @@ function rita() {
   document.getElementById("tidinfo").textContent =
     `Analys ${D.skapad.slice(11)}` + (D.spelstopp ? ` · lämna in före ${D.spelstopp}` : "");
   rita();
+  nedrakning();
+  setInterval(nedrakning, 30000);
   window.addEventListener("resize", hojd);
 })();
 """
@@ -506,9 +563,9 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
   <div class="svag">{_e(omg['spelform'])}-förslag</div>
   <h1>{_e(omg['bana'])}</h1>
   <div class="svag">{_e(omg['datum'])}{(' · spelstopp ' + _e(meta.get('spelstopp'))) if meta.get('spelstopp') else ''}</div>
+  <div class="nedrakning" id="nedrakning" hidden></div>
   <div class="kontroller">
     <label for="insats">INSATS<select id="insats"></select></label>
-    <label for="andelar">ANDELAR<input id="andelar" type="number" inputmode="numeric" min="1" max="100" step="1" value="1"></label>
     <label id="egenrad" for="egen" hidden>EGET BELOPP (KR)<input id="egen" type="number" inputmode="decimal" min="1" step="1"></label>
   </div>
   <div class="segment" id="nivaer" role="group" aria-label="Nivå"></div>
@@ -534,7 +591,6 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
     <div class="forklaring"><span><i style="background:var(--acc)"></i>Spik</span><span><i style="border:2px solid var(--skrall)"></i>Skräll</span><span><i style="background:var(--text)"></i>Vald</span></div>
     <div class="kupongfot"><div id="kupongpris"><b>{system['kostnad']:.0f} kr</b></div></div>
     <div class="svag" id="sparat" style="margin-top:6px"></div>
-    <div class="ruta" id="andelinfo" hidden></div>
   </div>
   <div class="siffror" id="siffror">
     <div><b id="p7">{_pct(system['p_alla_ratt'], 2)}</b><span class="svag">{k} rätt</span></div>
