@@ -110,7 +110,7 @@ main{max-width:640px;margin:0 auto;padding-bottom:32px}
 .topp{padding:16px 16px 12px;background:var(--panel);border-bottom:1px solid var(--kant)}
 .topp h1{margin:2px 0 2px;font:700 22px "Space Grotesk",sans-serif;letter-spacing:-.01em}
 .svag{color:var(--svag);font-size:12px}
-.kontroller{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.kontroller{display:grid;grid-template-columns:1fr;gap:8px;margin-top:12px}
 .kontroller label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:var(--svag);letter-spacing:.04em}
 select,input[type=number]{height:44px;border-radius:12px;border:1px solid #2A3A55;background:var(--kort);color:var(--text);font-weight:600;font-size:15px;padding:0 10px;width:100%}
 #egenrad{grid-column:1/-1}
@@ -229,14 +229,6 @@ function ritaForslag(s) {
   const spar = insats - s.kostnad;
   document.getElementById("sparat").textContent = (spar >= Math.max(5, insats * 0.12) && niva !== "saker")
     ? `${kr(spar)} av insatsen används inte – fler hästar hade sänkt värdet.` : "";
-  const andelRuta = document.getElementById("andelinfo");
-  if (andelar > 1) {
-    const perAndel = Math.ceil(s.kostnad / andelar * 100) / 100;
-    andelRuta.hidden = false;
-    andelRuta.innerHTML = `<b>${andelar} andelar à ${kr(perAndel)}</b> (budget ${kr(insats / andelar)} per person)` +
-      (perAndel * andelar > s.kostnad + 0.001 ? ` · ${kr(perAndel * andelar - s.kostnad)} över efter avrundning` : "") +
-      `<br>Vid vinst delas utdelningen lika: varje andel får 1/${andelar}.`;
-  } else andelRuta.hidden = true;
   document.getElementById("p7").textContent = pct(s.pAlla, 2);
   document.getElementById("p6").textContent = pct(s.p6, 1);
   document.getElementById("p5").textContent = pct(s.p5, 1);
@@ -366,13 +358,6 @@ function rita() {
     const v = Number(egen.value);
     if (!Number.isFinite(v) || v < D.radpris) return;
     insats = Math.min(v, D.maxInsats); lagra.skriv("insats", insats); rita();
-  });
-  const and = document.getElementById("andelar");
-  and.value = andelar;
-  and.addEventListener("input", () => {
-    const v = Math.round(Number(and.value));
-    if (!Number.isFinite(v) || v < 1 || v > 100) return;
-    andelar = v; lagra.skriv("andelar", v); rita();
   });
   const knappar = document.getElementById("nivaer");
   for (const [k, v] of Object.entries(D.nivaer)) {
@@ -508,7 +493,6 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
   <div class="svag">{_e(omg['datum'])}{(' · spelstopp ' + _e(meta.get('spelstopp'))) if meta.get('spelstopp') else ''}</div>
   <div class="kontroller">
     <label for="insats">INSATS<select id="insats"></select></label>
-    <label for="andelar">ANDELAR<input id="andelar" type="number" inputmode="numeric" min="1" max="100" step="1" value="1"></label>
     <label id="egenrad" for="egen" hidden>EGET BELOPP (KR)<input id="egen" type="number" inputmode="decimal" min="1" step="1"></label>
   </div>
   <div class="segment" id="nivaer" role="group" aria-label="Nivå"></div>
@@ -534,7 +518,6 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
     <div class="forklaring"><span><i style="background:var(--acc)"></i>Spik</span><span><i style="border:2px solid var(--skrall)"></i>Skräll</span><span><i style="background:var(--text)"></i>Vald</span></div>
     <div class="kupongfot"><div id="kupongpris"><b>{system['kostnad']:.0f} kr</b></div></div>
     <div class="svag" id="sparat" style="margin-top:6px"></div>
-    <div class="ruta" id="andelinfo" hidden></div>
   </div>
   <div class="siffror" id="siffror">
     <div><b id="p7">{_pct(system['p_alla_ratt'], 2)}</b><span class="svag">{k} rätt</span></div>
