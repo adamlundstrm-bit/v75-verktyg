@@ -513,6 +513,16 @@ def cmd_kalibrera(a):
     return 0
 
 
+def cmd_radata(a):
+    """Felsökning: visar en del av ATG:s rådata för en omgång (t.ex. --nyckel pools)."""
+    data = atg.spelomgang(a.spel_id, max_alder_sek=60)
+    for n in (a.nyckel or "").split("."):
+        if n:
+            data = data.get(n) if isinstance(data, dict) else (data[int(n)] if isinstance(data, list) and n.isdigit() else None)
+    print(json.dumps(data, ensure_ascii=False, indent=1)[:a.max_tecken])
+    return 0
+
+
 def cmd_synk(a):
     con = historik.db()
     if a.riktning == "upp":
@@ -604,6 +614,12 @@ def main(argv=None):
     au = sub.add_parser("auto", help="Smart schema: rättar avgjorda omgångar och analyserar nästa V75 när det är dags")
     au.add_argument("--supabase", action="store_true")
     au.set_defaults(fn=cmd_auto)
+
+    rd = sub.add_parser("radata", help="Felsökning: visa ATG:s rådata för en omgång")
+    rd.add_argument("--spel-id", required=True)
+    rd.add_argument("--nyckel", default="", help="t.ex. pools eller races.0.starts.0")
+    rd.add_argument("--max-tecken", type=int, default=4000)
+    rd.set_defaults(fn=cmd_radata)
 
     sy = sub.add_parser("synk", help="Synka historik med Supabase")
     sy.add_argument("riktning", choices=["upp", "ner"])
