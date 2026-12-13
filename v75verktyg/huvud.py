@@ -181,6 +181,7 @@ def cmd_analys(a):
     meta["historik"] = historik_for_rapport(_rattade_forslag())
     stopp = schema.spelstopp(omg)
     meta["spelstopp"] = stopp.astimezone(schema.SVERIGE).strftime("%H.%M") if stopp else ""
+    meta["spelstopp_iso"] = stopp.isoformat() if stopp else ""
     html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
     post = _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
     print(rapport.text_rapport(omg, sys_, analys, summor, meta))
@@ -620,8 +621,18 @@ def cmd_demo(a):
         h = next(h for l in omg["lopp"] if l["id"] == lopp_id for h in l["hastar"] if h["nr"] == nr)
         return testdata.skapa_start_detalj(hash((lopp_id, nr)) % 10_000, styrka=1 / (h["odds"] or 10))
 
+    # Påhittad tidigare oddsbild (kl. 08.07) så att oddsrörelser syns i demon
+    import random as _r
+    _rng = _r.Random(3)
+    tidig = {"tid": "2026-12-12T07:07:00+00:00", "omg": json.loads(json.dumps(omg))}
+    for l in tidig["omg"]["lopp"]:
+        for h in l["hastar"]:
+            if h.get("odds"):
+                h["odds"] = round(h["odds"] * _rng.choice([0.7, 0.95, 1.0, 1.0, 1.05, 1.5]), 2)
+    historik.spara_snapshot(con, tidig["omg"], tidig["tid"])
+    demo_kontext = bygg_kontext(con, omg["datum"], omg["id"], "2026-12-12T09:00:00+00:00")
     analys, summor, stats = analysera_omgang(
-        omg, con, detalj_hamtare=detalj, kontext=bygg_kontext(con, omg["datum"]),
+        omg, con, detalj_hamtare=detalj, kontext=demo_kontext,
         vader_hamtare=lambda b, t: {"temp": -2.5, "nederbord_24h": 3.1, "sno_24h": 0, "vind_ms": 4.0, "tung_bana_risk": False})
     signaler = [s["signal"] for s in stats]
     sys_ = sysmod.bygg_system(analys, a.strategi or sysmod.rekommenderad_niva(signaler)[0],
@@ -640,6 +651,7 @@ def cmd_demo(a):
                           "utfall": {"ratt_rad": [tolkning.vinnare(l) for l in ho["lopp"]], "utdelning": utd}})
     meta["historik"] = historik_for_rapport(demo_hist)
     meta["spelstopp"] = "15.00"
+    meta["spelstopp_iso"] = (dt.datetime.now(schema.SVERIGE) + dt.timedelta(hours=2, minutes=14)).isoformat()
     html_txt = rapport.html_rapport(omg, sys_, analys, summor, meta)
     _spara_forslag(omg, sys_, analys, summor, stats, html_txt)
     print(rapport.text_rapport(omg, sys_, analys, summor, meta))
