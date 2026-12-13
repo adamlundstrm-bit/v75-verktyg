@@ -559,3 +559,23 @@ class TestResultat(unittest.TestCase):
         self.assertEqual(data["spelstopp"], "15.00")
         for id_ in ('id="flik-forslag"', 'id="flik-hastar"', 'id="flik-historik"', 'id="kupong"'):
             self.assertIn(id_, sida)
+
+
+class TestEjOppnat(unittest.TestCase):
+    def test_rapport_utan_odds(self):
+        raw = testdata.skapa_omgang(seed=41)
+        for r in raw["races"]:
+            for s in r["starts"]:
+                s.pop("pools", None)
+        omg = tolkning.tolka_omgang(raw, "V75")
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        s = system.bygg_system(analys)
+        sida = rapport.html_rapport(omg, s, analys, [[] for _ in analys], {})
+        data = json.loads(sida.split('<script type="application/json" id="data">')[1].split("</script>")[0])
+        self.assertTrue(data["marknadSaknas"])
+        self.assertIn("inte öppnat", rapport.text_rapport(omg, s, analys, [[] for _ in analys], {}))
+        omg2 = tolkning.tolka_omgang(testdata.skapa_omgang(seed=41), "V75")
+        a2 = [modell.analysera_lopp(l) for l in omg2["lopp"]]
+        d2 = json.loads(rapport.html_rapport(omg2, system.bygg_system(a2), a2, [[] for _ in a2], {})
+                        .split('<script type="application/json" id="data">')[1].split("</script>")[0])
+        self.assertFalse(d2["marknadSaknas"])
