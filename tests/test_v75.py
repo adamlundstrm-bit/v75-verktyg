@@ -460,7 +460,11 @@ class TestSchema(unittest.TestCase):
     def test_beslut(self):
         stopp = self.t("2026-12-23T20:10:00")
         b = self.sc.beslut
-        self.assertFalse(b(self.t("2026-12-19T10:00:00"), stopp, None)[0])            # > 72 h
+        self.assertFalse(b(self.t("2026-12-15T10:00:00"), stopp, None)[0])            # > 7 dygn
+        self.assertTrue(b(self.t("2026-12-19T10:00:00"), stopp, None)[0])             # 4 dygn: förhand
+        # spelet öppnar: kör direkt även om förra analysen var nyss
+        self.assertTrue(b(self.t("2026-12-19T10:00:00"), stopp, self.t("2026-12-19T09:30:00"), True, False)[0])
+        self.assertFalse(b(self.t("2026-12-19T10:00:00"), stopp, self.t("2026-12-19T09:30:00"), True, True)[0])
         self.assertTrue(b(self.t("2026-12-21T10:00:00"), stopp, None)[0])             # förhand, ingen tidigare
         self.assertFalse(b(self.t("2026-12-21T10:00:00"), stopp, self.t("2026-12-21T07:00:00"))[0])  # < 6 h sedan
         self.assertTrue(b(self.t("2026-12-23T13:00:00"), stopp, self.t("2026-12-23T12:00:00"))[0])   # speldag, 60 min
