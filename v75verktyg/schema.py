@@ -6,8 +6,9 @@ GitHub kör `python v75.py auto --supabase` två gånger i timmen. Varje körnin
 3. kör en analys om det är dags enligt reglerna nedan, annars avslutas den direkt
 
 Regler (tid kvar till spelstopp):
-- mer än 72 h            ingenting
-- 8–72 h                 förhandsanalys, högst var 6:e timme
+- mer än 7 dygn          ingenting
+- 8 h–7 dygn             förhandsanalys, högst var 6:e timme – men DIREKT när spelet
+                         öppnar (förra analysen saknade odds/spelprocent, nu finns de)
 - 15 min–8 h             analys ungefär varje timme (ger färska odds och oddsbilder)
 - mindre än 15 min       ingenting (för sent att hinna lämna in)
 """
@@ -17,7 +18,7 @@ from zoneinfo import ZoneInfo
 SVERIGE = ZoneInfo("Europe/Stockholm")
 FOR_SENT = dt.timedelta(minutes=15)
 SPELDAG = dt.timedelta(hours=8)
-FORHAND = dt.timedelta(hours=72)
+FORHAND = dt.timedelta(days=7)
 INTERVALL_SPELDAG = dt.timedelta(minutes=50)
 INTERVALL_FORHAND = dt.timedelta(hours=6)
 
@@ -39,8 +40,9 @@ def spelstopp(omg):
     return min(tider) if tider else None
 
 
-def beslut(nu, stopp, senast_analys):
-    """Returnerar (kör: bool, förklaring: str)."""
+def beslut(nu, stopp, senast_analys, oppet_nu=None, var_oppet=None):
+    """Returnerar (kör: bool, förklaring: str).
+    oppet_nu: finns odds/spelprocent nu. var_oppet: fanns det vid förra analysen (None = okänt)."""
     if stopp is None:
         return False, "okänt spelstopp"
     kvar = stopp - nu
@@ -48,6 +50,8 @@ def beslut(nu, stopp, senast_analys):
         return False, "för nära spelstopp"
     if kvar > FORHAND:
         return False, f"mer än {FORHAND.days} dygn kvar"
+    if oppet_nu and var_oppet is False:
+        return True, "spelet har öppnat sedan förra analysen"
     intervall = INTERVALL_SPELDAG if kvar <= SPELDAG else INTERVALL_FORHAND
     if senast_analys is not None and nu - senast_analys < intervall:
         return False, f"analyserad för {int((nu - senast_analys).total_seconds() // 60)} min sedan"

@@ -82,7 +82,7 @@ Schemat (i `.github/workflows/v75.yml`) är **smart**: kommandot `auto` körs tv
 
 | När | Vad |
 |---|---|
-| 3 dygn – 8 h före spelstopp | Förhandsanalys, högst var 6:e timme |
+| 7 dygn – 8 h före spelstopp | Förhandsanalys, högst var 6:e timme – och direkt när spelet öppnar |
 | Sista 8 timmarna | Ny analys ungefär varje timme (färska odds + oddsbilder) |
 | Sista 15 minuterna | Inget – för sent att lämna in |
 | Efter loppen | Alla avgjorda omgångar rättas automatiskt |

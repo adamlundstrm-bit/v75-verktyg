@@ -390,20 +390,29 @@ def historik_for_rapport(forslag_lista):
     return ut
 
 
-def _senast_analyserad(spel_id):
+def _har_marknad(analys_lista):
+    """Fanns odds eller spelprocent i en sparad analys? None om okänt."""
+    if not analys_lista:
+        return None
+    return any((h.get("odds") or h.get("v_andel")) for avd in analys_lista for h in (avd or []))
+
+
+def _senaste_status(spel_id):
+    """(tid för senaste analys, fanns odds/spelprocent då) – (None, None) om ingen analys finns."""
+    post = None
     if supa.aktiv():
         try:
-            r = supa._anrop("GET", "v75_forslag", None, None, {"select": "skapad", "spel_id": f"eq.{spel_id}"})
-            if r and r[0].get("skapad"):
-                return schema.tolka_tid(r[0]["skapad"])
+            r = supa._anrop("GET", "v75_forslag", None, None, {"select": "skapad,analys", "spel_id": f"eq.{spel_id}"})
+            post = r[0] if r else None
         except supa.SupabaseFel:
             pass
-    sokvag = os.path.join(config.DATA_MAPP, "forslag", f"{spel_id}.json")
-    try:
-        with open(sokvag, encoding="utf-8") as f:
-            return schema.tolka_tid(json.load(f).get("skapad"))
-    except (OSError, ValueError):
-        return None
+    if post is None:
+        try:
+            with open(os.path.join(config.DATA_MAPP, "forslag", f"{spel_id}.json"), encoding="utf-8") as f:
+                post = json.load(f)
+        except (OSError, ValueError):
+            return None, None
+    return schema.tolka_tid(post.get("skapad")), _har_marknad(post.get("analys"))
 
 
 def cmd_auto(a):
@@ -420,9 +429,9 @@ def cmd_auto(a):
         except atg.HamtningsFel as e:
             logg(f"{sid}: {e}")
 
-    # 2. hitta nästa V75 (idag + 3 dagar framåt)
+    # 2. hitta nästa V75 (idag + 7 dagar framåt)
     kommande = []
-    for i in range(0, 4):
+    for i in range(0, 8):
         d = (nu.date() + dt.timedelta(days=i)).isoformat()
         for _form, sid in atg.spel_id_for_dag(d, [config.SPELFORM]):
             try:
@@ -432,18 +441,21 @@ def cmd_auto(a):
                 continue
             stopp = schema.spelstopp(omg)
             if stopp and stopp > nu:
-                kommande.append((stopp, sid, omg["bana"]))
+                oppet = any((h.get("odds") or h.get("v_andel")) for l in omg["lopp"] for h in l["hastar"] if not h["struken"])
+                kommande.append((stopp, sid, omg["bana"], oppet))
     if not kommande:
         logg("Ingen V75 de närmaste dagarna.")
         return 0
     kommande.sort()
-    stopp, sid, bana = kommande[0]
+    stopp, sid, bana, oppet_nu = kommande[0]
     logg(f"Nästa V75: {sid} ({bana}), spelstopp {stopp.astimezone(schema.SVERIGE):%a %d %b %H:%M}.")
     if len(kommande) > 1:
-        logg("Därefter: " + ", ".join(f"{s.astimezone(schema.SVERIGE):%d/%m %H:%M} {b}" for s, _, b in kommande[1:]))
+        logg("Därefter: " + ", ".join(f"{s.astimezone(schema.SVERIGE):%d/%m %H:%M} {b}" for s, _, b, _o in kommande[1:]))
+    logg("Spelet är öppet." if oppet_nu else "Spelet har inte öppnat än (inga odds/spelprocent).")
 
     # 3. analysera om det är dags
-    kor, orsak = schema.beslut(nu, stopp, _senast_analyserad(sid))
+    senast, var_oppet = _senaste_status(sid)
+    kor, orsak = schema.beslut(nu, stopp, senast, oppet_nu, var_oppet)
     logg(("Analyserar: " if kor else "Väntar: ") + orsak)
     if not kor:
         return 0
