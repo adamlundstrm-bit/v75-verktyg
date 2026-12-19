@@ -495,6 +495,14 @@ def _logloss(analys, vinnare):
     return tot, n
 
 
+def _spikstat(st, s, vinnare, analys):
+    st["omg"].append((len(vinnare), sum(1 for v, valda in zip(vinnare, s["valda"]) if v in valda)))
+    for valda, v in zip(s["valda"], vinnare):
+        if len(valda) == 1:
+            st["spikar"] += 1
+            st["spik_fall"] += valda[0] != v
+
+
 def cmd_backtest(a):
     """Testar modellen mot facit så som den hade sett ut före varje omgång (ingen framtida data).
     Jämför tre varianter: bara marknaden, modellen utan dagsform och hela modellen,
@@ -514,6 +522,8 @@ def cmd_backtest(a):
     bara_marknad = {k: 0.0 for k in config.VIKTER}
     varianter = {"marknad": bara_marknad, "utan dagsform": utan_nya, "hela modellen": config.VIKTER}
     res = {k: [] for k in list(varianter) + ["folket"]}
+    kvoter = [float(x) for x in (a.spik_kvoter or "").split(",") if x.strip()]
+    spik = {kv: {"omg": [], "spikar": 0, "spik_fall": 0} for kv in [None] + kvoter}
     ll = {k: [0.0, 0] for k in varianter}
     for nr_spel, sid in enumerate(spel, 1):
         lopp = _lopp_fran_db(con, sid)
@@ -540,8 +550,13 @@ def cmd_backtest(a):
             ll[namn_][0] += tot
             ll[namn_][1] += n
             sig = [sysmod.lopp_signal(h) for h in analys]
-            s = sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig)
+            s = sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig, spik_kvot=None)
             res[namn_].append((len(vinnare), sum(1 for v, valda in zip(vinnare, s["valda"]) if v in valda)))
+            if namn_ == "hela modellen":
+                for kv in [None] + kvoter:
+                    sk = s if kv is None else sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig,
+                                                                 spik_kvot=kv)
+                    _spikstat(spik[kv], sk, vinnare, analys)
             if namn_ == "marknad":
                 folk = [[{**h, "p": (h["v_andel"] or 0.001)} for h in avd] for avd in analys]
                 sf = sysmod.bygg_system(folk, "saker", budget=a.budget)
@@ -558,6 +573,20 @@ def cmd_backtest(a):
         if namn_ in ll and ll[namn_][1]:
             extra = f" | träffsäkerhet (log-loss, lägre = bättre) {ll[namn_][0] / ll[namn_][1]:.4f}"
         print(f"  {namn_:<14} alla rätt {alla:>3} | -1: {m1:>3} | -2: {m2:>3} | snitt rätt {snitt:.2f}{extra}")
+    if kvoter:
+        print(f"Spikregel (hela modellen, nivå {a.strategi}) – spika inte om modellchans < kvot x folkets andel:")
+        for kv, st in spik.items():
+            lst = st["omg"]
+            if not lst:
+                continue
+            alla = sum(1 for n, r in lst if r == n)
+            m1 = sum(1 for n, r in lst if r >= n - 1)
+            m2 = sum(1 for n, r in lst if r >= n - 2)
+            snitt = sum(r for _, r in lst) / len(lst)
+            namn_ = "av (idag)" if kv is None else f"kvot {kv:.2f}"
+            print(f"  {namn_:<14} alla rätt {alla:>3} | -1: {m1:>3} | -2: {m2:>3} | snitt rätt {snitt:.2f}"
+                  f" | spikar {st['spikar']:>4}, föll {st['spik_fall']:>3}"
+                  f" ({(st['spik_fall'] / st['spikar'] * 100 if st['spikar'] else 0):.0f} %)")
     if not a.med_hastdata:
         print("Obs: utan --med-hastdata saknas hästarnas tidigare starter, så vila, formkurva, bana/distans och\n"
               "kuskbyte kan inte testas. Tränar-/kuskform testas ändå. Kör t.ex.:\n"
@@ -707,6 +736,8 @@ def main(argv=None):
                     help="Hämta hästarnas tidigare starter så att alla dagsformsfaktorer testas (långsamt, ~1 min/omgång)")
     bt.add_argument("--senaste", type=int, default=0, help="Testa bara de N senaste omgångarna")
     bt.add_argument("--spelformer", default="V75,V85")
+    bt.add_argument("--spik-kvoter", default="0.7,0.8,0.9",
+                    help="Jämför spikregeln med dessa kvoter mot nuvarande logik (tomt = hoppa över)")
     bt.set_defaults(fn=cmd_backtest)
 
     ka = sub.add_parser("kalibrera", help="Testa varje faktor och ta fram vikter från facit (träning/test)")

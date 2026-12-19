@@ -77,8 +77,14 @@ def _rangordna(hastar, lutning):
     return sorted(hastar, key=nyckel, reverse=True)
 
 
-def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signaler=None):
-    """analys: lista (per avdelning) av hästlistor från modell.analysera_lopp."""
+_EJ_SATT = object()
+
+
+def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signaler=None, spik_kvot=_EJ_SATT):
+    """analys: lista (per avdelning) av hästlistor från modell.analysera_lopp.
+    spik_kvot: spika inte en häst vars modellchans < spik_kvot x folkets andel (None = regeln av)."""
+    if spik_kvot is _EJ_SATT:
+        spik_kvot = config.SPIK_KVOT
     niva = _niva(strategi)
     lut0, beta0, namn = NIVAER[niva]
     tak = max_rader_ or max_rader(budget)
@@ -114,6 +120,10 @@ def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signa
             pos = next((j for j, h in enumerate(lst) if h["nr"] == snr), None)
             if pos is not None:
                 mn = max(2, pos + 1)
+        # Spikregel: överspelad favorit (modellen tror klart mindre än folket) ska garderas
+        topp = lst[0]
+        if spik_kvot and topp.get("v_andel") and topp["p"] < spik_kvot * topp["v_andel"]:
+            mn = max(mn, 2)
         minsta.append(min(mn, len(lst)))
     # Ryms inte alla skrällar: släpp kravet för loppet med lägst skrällchans, ett i taget
     while math.prod(minsta) > tak:
