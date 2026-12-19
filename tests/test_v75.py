@@ -583,3 +583,15 @@ class TestEjOppnat(unittest.TestCase):
         d2 = json.loads(rapport.html_rapport(omg2, system.bygg_system(a2), a2, [[] for _ in a2], {})
                         .split('<script type="application/json" id="data">')[1].split("</script>")[0])
         self.assertFalse(d2["marknadSaknas"])
+
+
+class TestSistaAnalys(unittest.TestCase):
+    def test_sista_fonstret_kor_aven_inom_intervallet(self):
+        from v75verktyg import schema
+        stopp = dt.datetime(2026, 12, 19, 15, 0, tzinfo=schema.SVERIGE)
+        nu = stopp - dt.timedelta(minutes=43)
+        kor, txt = schema.beslut(nu, stopp, stopp - dt.timedelta(minutes=64))
+        self.assertTrue(kor)
+        self.assertIn("sista", txt)
+        kor2, _ = schema.beslut(nu, stopp, stopp - dt.timedelta(minutes=45))
+        self.assertFalse(kor2)
