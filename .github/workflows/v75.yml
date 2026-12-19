@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       kommando:
-        description: "Kommando (t.ex. 'auto', 'analys', 'historik --veckor 52', 'utvardera', 'backtest')"
+        description: "Kommando (t.ex. 'auto', 'analys', 'historik --veckor 52', 'utvardera', 'backtest', 'kalibrera --med-hastdata')"
         required: true
         default: "analys"
 
@@ -41,7 +41,7 @@ jobs:
           # bara tillåtna kommandon
           case "$CMD" in
             auto*|analys*|historik*|utvardera*) [[ "$CMD" == *--supabase* ]] || CMD="$CMD --supabase" ;;
-            backtest*|demo*|radata*) ;;
+            backtest*|kalibrera*|demo*|radata*) ;;
             *) echo "Okänt kommando: $CMD"; exit 1 ;;
           esac
           echo "Kör: python v75.py $CMD"

@@ -522,6 +522,7 @@ def cmd_backtest(a):
     bara_marknad = {k: 0.0 for k in config.VIKTER}
     varianter = {"marknad": bara_marknad, "utan dagsform": utan_nya, "hela modellen": config.VIKTER}
     res = {k: [] for k in list(varianter) + ["folket"]}
+    p7 = []
     kvoter = [float(x) for x in (a.spik_kvoter or "").split(",") if x.strip()]
     spik = {kv: {"omg": [], "spikar": 0, "spik_fall": 0} for kv in [None] + kvoter}
     ll = {k: [0.0, 0] for k in varianter}
@@ -552,6 +553,8 @@ def cmd_backtest(a):
             sig = [sysmod.lopp_signal(h) for h in analys]
             s = sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig, spik_kvot=None)
             res[namn_].append((len(vinnare), sum(1 for v, valda in zip(vinnare, s["valda"]) if v in valda)))
+            if namn_ == "hela modellen":
+                p7.append(s["p_alla_ratt"])
             if namn_ == "hela modellen":
                 for kv in [None] + kvoter:
                     sk = s if kv is None else sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig,
@@ -587,6 +590,10 @@ def cmd_backtest(a):
             print(f"  {namn_:<14} alla rätt {alla:>3} | -1: {m1:>3} | -2: {m2:>3} | snitt rätt {snitt:.2f}"
                   f" | spikar {st['spikar']:>4}, föll {st['spik_fall']:>3}"
                   f" ({(st['spik_fall'] / st['spikar'] * 100 if st['spikar'] else 0):.0f} %)")
+    if p7:
+        fakt = sum(1 for n, r in res["hela modellen"] if r == n)
+        print(f"7 rätt: förväntat {sum(p7):.2f} st enligt modellen (snitt {sum(p7) / len(p7) * 100:.2f} % per omgång),"
+              f" utfall {fakt} st")
     if not a.med_hastdata:
         print("Obs: utan --med-hastdata saknas hästarnas tidigare starter, så vila, formkurva, bana/distans och\n"
               "kuskbyte kan inte testas. Tränar-/kuskform testas ändå. Kör t.ex.:\n"
