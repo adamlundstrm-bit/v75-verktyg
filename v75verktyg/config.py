@@ -4,8 +4,6 @@ import os
 
 RADPRIS = 0.60          # kr per rad (V75 sedan 28 nov 2026)
 BUDGET = 100.0          # kr, får aldrig överskridas
-# Spikregel: spika inte en favorit vars modellchans är under SPIK_KVOT x folkets andel (None = av).
-SPIK_KVOT = None
 MAX_RADER = int(math.floor(BUDGET / RADPRIS + 1e-9))   # 166 rader = 99,60 kr
 
 SPELFORM = "V75"

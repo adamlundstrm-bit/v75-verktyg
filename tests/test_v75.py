@@ -208,20 +208,6 @@ class TestKommandon(unittest.TestCase):
         with mock.patch("sys.stdout", new=io.StringIO()) as ut:
             self.assertEqual(huvud.main(["backtest"]), 0)
         self.assertIn("Backtest", ut.getvalue())
-        self.assertIn("Spikregel", ut.getvalue())
-        self.assertIn("kvot 0.80", ut.getvalue())
-
-    def test_spikregel_garderar_overspelad_favorit(self):
-        from v75verktyg import system
-        avd = lambda p0, a0: [{"nr": 1, "namn": "A", "p": p0, "v_andel": a0},
-                              {"nr": 2, "namn": "B", "p": 1 - p0 - 0.1, "v_andel": 1 - a0 - 0.1},
-                              {"nr": 3, "namn": "C", "p": 0.1, "v_andel": 0.1}]
-        analys = [avd(0.55, 0.5)] * 6 + [avd(0.8, 0.85)]
-        utan = system.bygg_system(analys, "saker", max_rader_=2, spik_kvot=None)
-        med = system.bygg_system(analys, "saker", max_rader_=2, spik_kvot=0.95)
-        self.assertEqual(utan["valda"][6], [1])
-        self.assertGreaterEqual(len(med["valda"][6]), 2)
-        self.assertLessEqual(med["rader"], 2)
 
     def test_hamtfel_ger_snallt_fel(self):
         def kasta(*a, **k):
