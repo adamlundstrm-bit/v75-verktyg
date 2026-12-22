@@ -514,6 +514,7 @@ def cmd_backtest(a):
     bara_marknad = {k: 0.0 for k in config.VIKTER}
     varianter = {"marknad": bara_marknad, "utan dagsform": utan_nya, "hela modellen": config.VIKTER}
     res = {k: [] for k in list(varianter) + ["folket"]}
+    p7 = []
     ll = {k: [0.0, 0] for k in varianter}
     for nr_spel, sid in enumerate(spel, 1):
         lopp = _lopp_fran_db(con, sid)
@@ -542,6 +543,8 @@ def cmd_backtest(a):
             sig = [sysmod.lopp_signal(h) for h in analys]
             s = sysmod.bygg_system(analys, a.strategi, budget=a.budget, signaler=sig)
             res[namn_].append((len(vinnare), sum(1 for v, valda in zip(vinnare, s["valda"]) if v in valda)))
+            if namn_ == "hela modellen":
+                p7.append(s["p_alla_ratt"])
             if namn_ == "marknad":
                 folk = [[{**h, "p": (h["v_andel"] or 0.001)} for h in avd] for avd in analys]
                 sf = sysmod.bygg_system(folk, "saker", budget=a.budget)
@@ -558,6 +561,10 @@ def cmd_backtest(a):
         if namn_ in ll and ll[namn_][1]:
             extra = f" | träffsäkerhet (log-loss, lägre = bättre) {ll[namn_][0] / ll[namn_][1]:.4f}"
         print(f"  {namn_:<14} alla rätt {alla:>3} | -1: {m1:>3} | -2: {m2:>3} | snitt rätt {snitt:.2f}{extra}")
+    if p7:
+        fakt = sum(1 for n, r in res["hela modellen"] if r == n)
+        print(f"7 rätt: förväntat {sum(p7):.2f} st enligt modellen (snitt {sum(p7) / len(p7) * 100:.2f} % per omgång),"
+              f" utfall {fakt} st")
     if not a.med_hastdata:
         print("Obs: utan --med-hastdata saknas hästarnas tidigare starter, så vila, formkurva, bana/distans och\n"
               "kuskbyte kan inte testas. Tränar-/kuskform testas ändå. Kör t.ex.:\n"
