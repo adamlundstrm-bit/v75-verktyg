@@ -79,7 +79,8 @@ async function hamta(sokvag) {
 function visa(i) {
   const p = poster[i];
   if (!p) return;
-  ram.srcdoc = p.html || "<p>Ingen rapport sparad.</p>";
+  const html = p.html || "<p>Ingen rapport sparad.</p>";
+  if (ram.srcdoc !== html) ram.srcdoc = html;   // oförändrad rapport laddas inte om (behåller scrollen)
   status.textContent = p.ratt == null ? "Ej avgjord" : `Rättad: ${p.ratt} rätt`;
 }
 
@@ -89,20 +90,43 @@ window.addEventListener("message", (e) => {
 });
 val.addEventListener("change", () => visa(val.selectedIndex));
 
-(async () => {
+let hamtar = false;
+let senastHamtad = 0;
+
+async function uppdatera() {
+  if (hamtar) return;
+  hamtar = true;
   try {
-    poster = await hamta("v75_forslag?select=spel_id,datum,bana,systemrad,kostnad,ratt,html&order=datum.desc&limit=30");
-    if (!poster.length) { status.textContent = "Inga förslag ännu – kör analysen först."; return; }
-    for (const p of poster) {
+    const nya = await hamta("v75_forslag?select=spel_id,datum,bana,systemrad,kostnad,ratt,html&order=datum.desc&limit=30");
+    senastHamtad = Date.now();
+    if (!nya.length) { status.textContent = "Inga förslag ännu – kör analysen först."; return; }
+    // Behåll vald omgång, men hoppa till den översta när en ny omgång har kommit in
+    const vald = poster[val.selectedIndex]?.spel_id;
+    const nyOmgang = nya[0].spel_id !== poster[0]?.spel_id;
+    poster = nya;
+    val.replaceChildren(...poster.map((p) => {
       const o = document.createElement("option");
       o.textContent = `${p.datum} ${p.bana}${p.ratt == null ? "" : " · " + p.ratt + " rätt"}`;
-      val.appendChild(o);
-    }
-    visa(0);
+      return o;
+    }));
+    val.selectedIndex = nyOmgang ? 0 : Math.max(0, poster.findIndex((p) => p.spel_id === vald));
+    visa(val.selectedIndex);
   } catch (e) {
-    status.textContent = "Kunde inte läsa från Supabase: " + e.message + ". Kontrollera URL och nyckel högst upp i filen.";
+    status.textContent = poster.length
+      ? "Kunde inte uppdatera, visar tidigare hämtad data."
+      : "Kunde inte läsa från Supabase: " + e.message + ". Kontrollera URL och nyckel högst upp i filen.";
+  } finally {
+    hamtar = false;
   }
-})();
+}
+
+// En app på hemskärmen ligger ofta kvar i bakgrunden och laddas inte om när den öppnas igen
+function uppdateraVidRetur() {
+  if (document.visibilityState === "visible" && Date.now() - senastHamtad > 30000) uppdatera();
+}
+document.addEventListener("visibilitychange", uppdateraVidRetur);
+window.addEventListener("pageshow", (e) => { if (e.persisted) uppdateraVidRetur(); });
+uppdatera();
 
 // ---------- Guide: lägg till på hemskärmen ----------
 const GUIDE = {
