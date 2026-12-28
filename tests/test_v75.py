@@ -740,6 +740,8 @@ class TestNyheter(unittest.TestCase):
         self.assertEqual(self._koppla("Favorit", ("En favorit faller", "", d, "https://tgn.no/1")), [])
         self.assertEqual(self._koppla("Quick Bet", ("Quick Better vinner", "", d, "https://tgn.no/1")), [])
         self.assertEqual(self._koppla("X", ("Ole Hansen vant", "", d, "https://tgn.no/1"), tranare="Hansen"), [])
+        self.assertEqual(self._koppla("X", ("Seier", "Ole Hansen vant", d, "https://tgn.no/1"), tranare="Ole Hansen"), [])
+        self.assertEqual(len(self._koppla("X", ("Ole Hansen i form", "", d, "https://tgn.no/1"), tranare="Ole Hansen")), 1)
 
     def test_bara_farska_och_aldrig_framtida(self):
         n = self._koppla("Schufaks",

@@ -52,7 +52,8 @@ def _tid(txt):
 
 
 def tolka_flode(xml_data, kalla, land):
-    """RSS 2.0 -> [{'rubrik','text','lank','tid','kalla','land'}] där text = allt i posten (rubrik, ingress, bildtext). Poster utan tid eller https-länk hoppas över."""
+    """RSS 2.0 -> [{'rubrik','text','lank','tid','kalla','land'}] där text = allt i posten
+    (rubrik, ingress, bildtext). Poster utan tid eller https-länk hoppas över."""
     ut = []
     for post in ET.fromstring(xml_data).iter("item"):
         rubrik, lank, tid = _ren(post.findtext("title")), (post.findtext("link") or "").strip(), _tid(post.findtext("pubDate"))
@@ -63,10 +64,15 @@ def tolka_flode(xml_data, kalla, land):
 
 
 def _hamta(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "V75-analys (privat RSS-lasare)",
-                                               "Accept": "application/rss+xml, application/xml, text/xml"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT_SEK) as svar:
-        return svar.read(MAX_BYTE)
+    req = urllib.request.Request(url, headers={"User-Agent": "V75-analys (privat RSS-lasare)", "Accept": "*/*"})
+    for forsok in (1, 2):   # Sulkysport svarar ibland 415 på ett helt vanligt anrop
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_SEK) as svar:
+                return svar.read(MAX_BYTE)
+        except OSError:
+            if forsok == 2:
+                raise
+            time.sleep(PAUS_SEK)
 
 
 def hamta_nyheter(logg=lambda *_: None, hamtare=None):
@@ -119,7 +125,8 @@ def _bana(txt):
 
 def koppla(omg, poster, nu):
     """Lägger h['nyheter'] på varje häst (om hästen först, sedan om tränaren) och omg['nyheter'] med
-    artiklar om själva omgången. Kuskar är inte med: de nämns i var och varannan artikel om andra hästar.
+    artiklar om själva omgången. Tränaren måste stå i rubriken och kuskar är inte med: de nämns i var och
+    varannan artikel om andra hästar.
     Tar bara med det som var publicerat före nu, så en nyhet aldrig kan vara facit. Returnerar antal hästar med nyhet."""
     farska = [(p, p["text"].translate(_LIKA)) for p in poster if nu - MAX_ALDER <= p["tid"] <= nu]
     banor = {_bana(l["bana"]) for l in omg["lopp"] if l.get("bana")}
@@ -135,7 +142,7 @@ def koppla(omg, poster, nu):
                     continue    # bara efternamn är för osäkert
                 m = _monster(namn)
                 for p, text in farska if m else []:
-                    if p["lank"] not in lankar and m.search(text):
+                    if p["lank"] not in lankar and m.search(text if om == "häst" else p["rubrik"].translate(_LIKA)):
                         lankar.add(p["lank"])
                         valda.append(_visning(p, om))
             h["nyheter"] = valda[:MAX_PER_HAST]
