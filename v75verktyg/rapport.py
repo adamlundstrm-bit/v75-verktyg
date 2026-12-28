@@ -75,6 +75,10 @@ def _dag_klocka(iso):
     return f"{t.astimezone(SVERIGE):%d/%m %H.%M}" if t else ""
 
 
+def _nyheter(lista):
+    return [{**n, "nar": _dag_klocka(n["tid"])} for n in lista or []]
+
+
 def _data(omg, analys, sammanfattningar, meta):
     signaler = meta.get("signaler") or [None] * len(analys)
     avd = []
@@ -97,7 +101,7 @@ def _data(omg, analys, sammanfattningar, meta):
                 "oddsForr": (h.get("dagsform") or {}).get("odds_forr"),
                 "oddsForrTid": _klocka((h.get("dagsform") or {}).get("odds_forr_tid")),
                 "plus": h["motivering"]["plus"], "minus": h["motivering"]["minus"],
-                "nyheter": [{**n, "nar": _dag_klocka(n["tid"])} for n in h.get("nyheter") or []],
+                "nyheter": _nyheter(h.get("nyheter")),
             } for h in hastar],
         })
     return {
@@ -111,6 +115,7 @@ def _data(omg, analys, sammanfattningar, meta):
         "spelstopp": meta.get("spelstopp", ""),
         "spelstoppIso": meta.get("spelstopp_iso", ""),
         "marknadSaknas": bool(analys) and all(h.get("_marknad_kalla") == "ingen" for a in analys for h in a),
+        "nyheter": _nyheter(omg.get("nyheter")),
         "omgangar": meta.get("historik") or [],
         "historikInsatser": HISTORIK_INSATSER,
         "avd": avd,
@@ -260,11 +265,13 @@ function nedrakning() {
   el.innerHTML = `<i aria-hidden="true"></i>${txt}`;
 }
 
-// Nyheter om hästen (och i fliken Hästar även om tränare och kusk). Påverkar inte chansen.
+// Nyheter om hästen (i fliken Hästar även om tränaren). Påverkar inte chansen.
+function nyhet(n) {
+  return `<a class="nyhet" href="${esc(n.lank)}" target="_blank" rel="noopener noreferrer">📰 ${n.om === "tränare" ? "Om tränaren: " : ""}${esc(n.rubrik)}
+    <span>${esc(n.kalla)} (${esc(n.land)}) · ${esc(n.nar)}</span></a>`;
+}
 function nyhetsRader(h, detalj) {
-  const lista = (h.nyheter || []).filter(n => detalj || n.om === "häst").slice(0, detalj ? 3 : 1);
-  return lista.map(n => `<a class="nyhet" href="${esc(n.lank)}" target="_blank" rel="noopener noreferrer">📰 ${n.om === "häst" ? "" : "Om " + esc(n.om) + "n: "}${esc(n.rubrik)}
-    <span>${esc(n.kalla)} (${esc(n.land)}) · ${esc(n.nar)}</span></a>`).join("");
+  return (h.nyheter || []).filter(n => detalj || n.om === "häst").slice(0, detalj ? 3 : 1).map(nyhet).join("");
 }
 
 function hastRad(h, vald, avd, detalj) {
@@ -462,6 +469,8 @@ function rita() {
   document.getElementById("meta").innerHTML = [D.vader, D.historik].filter(Boolean).map(esc).join("<br>");
   document.getElementById("tidinfo").textContent =
     `Analys ${D.skapad.slice(11)}` + (D.spelstopp ? ` · lämna in före ${D.spelstopp}` : "");
+  document.getElementById("omgnyheter").hidden = !(D.nyheter || []).length;
+  document.getElementById("omgnyhetslista").innerHTML = (D.nyheter || []).map(nyhet).join("");
   rita();
   nedrakning();
   setInterval(nedrakning, 30000);
@@ -642,6 +651,7 @@ def html_rapport(omg, system, analys, sammanfattningar, meta=None):
   </div>
   <div class="svag" id="vk"></div>
   <div class="svag" id="meta"></div>
+  <div class="kort" id="omgnyheter" hidden><h2>Nyheter om omgången</h2><div id="omgnyhetslista" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div></div>
   <div id="avdelningar" style="display:flex;flex-direction:column;gap:8px"></div>
 </section>
 <section id="flik-hastar" class="inneh" hidden><div id="hastlista" style="display:flex;flex-direction:column;gap:12px"></div></section>

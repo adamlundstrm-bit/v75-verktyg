@@ -22,7 +22,9 @@ KALLOR = [
     ("Travservice", "DK", ["https://travservice.dk/feed/", "https://travservice.dk/feed/?paged=2"]),
 ]
 MAX_ALDER = dt.timedelta(days=10)
+MAX_ALDER_OMGANG = dt.timedelta(days=3)
 MAX_PER_HAST = 3
+MAX_OMGANG = 4
 MAX_BYTE = 5_000_000
 TIMEOUT_SEK = 10
 PAUS_SEK = 2.0      # norska tidningarnas robots.txt ber om 2 s mellan anropen
@@ -50,12 +52,12 @@ def _tid(txt):
 
 
 def tolka_flode(xml_data, kalla, land):
-    """RSS 2.0 -> [{'rubrik','ingress','lank','tid','kalla','land'}]. Poster utan tid eller https-länk hoppas över."""
+    """RSS 2.0 -> [{'rubrik','text','lank','tid','kalla','land'}] där text = allt i posten (rubrik, ingress, bildtext). Poster utan tid eller https-länk hoppas över."""
     ut = []
     for post in ET.fromstring(xml_data).iter("item"):
         rubrik, lank, tid = _ren(post.findtext("title")), (post.findtext("link") or "").strip(), _tid(post.findtext("pubDate"))
         if rubrik and tid and lank.startswith("https://"):
-            ut.append({"rubrik": rubrik, "ingress": _ren(post.findtext("description")), "lank": lank,
+            ut.append({"rubrik": rubrik, "text": _ren(" . ".join(post.itertext())), "lank": lank,
                        "tid": tid, "kalla": kalla, "land": land})
     return ut
 
@@ -106,23 +108,36 @@ def _monster(namn):
     return re.compile(rf"(?<!\w){karna}(?:'?s)?(?!\w)", flaggor)
 
 
+def _visning(p, om):
+    return {"om": om, "rubrik": p["rubrik"], "lank": p["lank"], "kalla": p["kalla"], "land": p["land"],
+            "tid": p["tid"].isoformat()}
+
+
+def _bana(txt):
+    return txt.translate(_LIKA).lower().replace("aa", "å")
+
+
 def koppla(omg, poster, nu):
-    """Lägger h['nyheter'] på varje häst: nyheter om hästen först, sedan om tränare och kusk.
+    """Lägger h['nyheter'] på varje häst (om hästen först, sedan om tränaren) och omg['nyheter'] med
+    artiklar om själva omgången. Kuskar är inte med: de nämns i var och varannan artikel om andra hästar.
     Tar bara med det som var publicerat före nu, så en nyhet aldrig kan vara facit. Returnerar antal hästar med nyhet."""
-    farska = [(p, f"{p['rubrik']} . {p['ingress']}".translate(_LIKA)) for p in poster if nu - MAX_ALDER <= p["tid"] <= nu]
+    farska = [(p, p["text"].translate(_LIKA)) for p in poster if nu - MAX_ALDER <= p["tid"] <= nu]
+    banor = {_bana(l["bana"]) for l in omg["lopp"] if l.get("bana")}
+    omg["nyheter"] = [_visning(p, "omgången") for p, _ in farska
+                      if nu - p["tid"] <= MAX_ALDER_OMGANG and omg["spelform"].lower() in p["text"].lower()
+                      and any(re.search(rf"(?<!\w){re.escape(b)}(?!\w)", _bana(p["text"])) for b in banor)][:MAX_OMGANG]
     traffade = 0
     for lopp in omg["lopp"]:
         for h in lopp["hastar"]:
             valda, lankar = [], set()
-            for om, namn in (("häst", h["namn"]), ("tränare", h.get("tranare")), ("kusk", h.get("kusk"))):
+            for om, namn in (("häst", h["namn"]), ("tränare", h.get("tranare"))):
                 if om != "häst" and len((namn or "").split()) < 2:
                     continue    # bara efternamn är för osäkert
                 m = _monster(namn)
                 for p, text in farska if m else []:
                     if p["lank"] not in lankar and m.search(text):
                         lankar.add(p["lank"])
-                        valda.append({"om": om, "rubrik": p["rubrik"], "lank": p["lank"], "kalla": p["kalla"],
-                                      "land": p["land"], "tid": p["tid"].isoformat()})
+                        valda.append(_visning(p, om))
             h["nyheter"] = valda[:MAX_PER_HAST]
             traffade += any(n["om"] == "häst" for n in valda)
     return traffade

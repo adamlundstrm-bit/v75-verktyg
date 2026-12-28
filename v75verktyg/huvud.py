@@ -700,19 +700,24 @@ def cmd_radata(a):
 
 
 def cmd_nyheter(a):
-    """Visar vilka nyheter som hittas om hästarna i en omgång. Sparar ingenting."""
-    spel_id = a.spel_id or atg.nasta_omgang(config.SPELFORM)
+    """Visar vilka nyheter som hittas om hästarna i en omgång. Sparar ingenting.
+    För en omgång som redan gått visas bara det som var publicerat före spelstopp."""
+    spel_id = a.spel_id or atg.nasta_omgang(config.SPELFORM, dt.date.fromisoformat(a.datum) if a.datum else None)
     omg = tolkning.tolka_omgang(atg.spelomgang(spel_id, max_alder_sek=120), config.SPELFORM)
     nu, stopp = dt.datetime.now(dt.timezone.utc), schema.spelstopp(omg)
+    nu = min(nu, stopp) if stopp else nu
     antal = nyheter.koppla(omg, nyheter.hamta_nyheter(logg), nu)
     print(f"{spel_id} ({omg['bana']}), nyheter om {antal} hästar:")
+
+    def rad(n):
+        return f"{schema.tolka_tid(n['tid']).astimezone(schema.SVERIGE):%d/%m %H:%M} {n['kalla']}: {n['rubrik']}"
+
+    for n in omg["nyheter"]:
+        print(f"  Omgången {rad(n)}")
     for l in omg["lopp"]:
         for h in l["hastar"]:
             for n in h["nyheter"]:
-                tid = schema.tolka_tid(n["tid"])
-                sent = " (EFTER spelstopp)" if stopp and tid > stopp else ""
-                print(f"  Avd {l['avd']} nr {h['nr']} {h['namn']} [{n['om']}] {tid.astimezone(schema.SVERIGE):%d/%m %H:%M}{sent} "
-                      f"{n['kalla']}: {n['rubrik']}")
+                print(f"  Avd {l['avd']} nr {h['nr']} {h['namn']} [{n['om']}] {rad(n)}")
         v = tolkning.vinnare(l)
         if v:
             print(f"  Avd {l['avd']} vinnare: {v}")
@@ -849,6 +854,7 @@ def main(argv=None):
 
     ny = sub.add_parser("nyheter", help="Visa nyheter om hästarna i en omgång (sparar ingenting)")
     ny.add_argument("--spel-id", help="annars nästa omgång")
+    ny.add_argument("--datum", help="Leta omgång från detta datum (ÅÅÅÅ-MM-DD)")
     ny.set_defaults(fn=cmd_nyheter)
 
     sy = sub.add_parser("synk", help="Synka historik med Supabase")

@@ -725,7 +725,7 @@ class TestNyheter(unittest.TestCase):
     def _koppla(self, namn, *poster, **person):
         from v75verktyg import nyheter
         h = {"nr": 12, "namn": namn, **person}
-        nyheter.koppla({"lopp": [{"hastar": [h]}]}, nyheter.tolka_flode(self._rss(*poster), "TGN", "NO"), self.NU)
+        nyheter.koppla({"spelform": "V75", "lopp": [{"bana": "Aalborg", "hastar": [h]}]}, nyheter.tolka_flode(self._rss(*poster), "TGN", "NO"), self.NU)
         return h["nyheter"]
 
     def test_hittar_hast_i_rubrik_och_ingress(self):
@@ -747,6 +747,16 @@ class TestNyheter(unittest.TestCase):
                          ("Schufaks gammal", "", "Tue, 01 Dec 2026 10:00:00 +0100", "https://tgn.no/gammal"),
                          ("Schufaks farlig lank", "", "Mon, 28 Dec 2026 10:00:00 +0100", "javascript:alert(1)"))
         self.assertEqual(n, [])
+
+    def test_artiklar_om_omgangen(self):
+        from v75verktyg import nyheter
+        omg = {"spelform": "V75", "lopp": [{"bana": "Ålborg", "hastar": []}]}
+        d = "Mon, 28 Dec 2026 10:00:00 +0100"
+        nyheter.koppla(omg, nyheter.tolka_flode(self._rss(
+            ("V75-Winterburst: Startlister til Aalborg", "", d, "https://travservice.dk/1"),
+            ("V75: Romme inleder 2027", "", d, "https://travservice.dk/2"),
+            ("Aalborg bygger om", "", d, "https://travservice.dk/3")), "Travservice", "DK"), self.NU)
+        self.assertEqual([n["lank"][-1] for n in omg["nyheter"]], ["1"])
 
     def test_trasig_kalla_stoppar_inte(self):
         from v75verktyg import nyheter
