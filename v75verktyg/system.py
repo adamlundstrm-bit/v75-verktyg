@@ -77,8 +77,9 @@ def _rangordna(hastar, lutning):
     return sorted(hastar, key=nyckel, reverse=True)
 
 
-def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signaler=None):
-    """analys: lista (per avdelning) av hästlistor från modell.analysera_lopp."""
+def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signaler=None, krav=None):
+    """analys: lista (per avdelning) av hästlistor från modell.analysera_lopp.
+    krav: lägsta antal hästar per avdelning (används bara av nivatest)."""
     niva = _niva(strategi)
     lut0, beta0, namn = NIVAER[niva]
     tak = max_rader_ or max_rader(budget)
@@ -115,11 +116,16 @@ def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signa
             if pos is not None:
                 mn = max(2, pos + 1)
         minsta.append(min(mn, len(lst)))
+    krav = [min(m, len(lst)) for m, lst in zip(krav or [1] * len(listor), listor)]
+    while math.prod(krav) > tak:    # ryms inte kraven: släpp där favoriten är starkast
+        i = max((i for i, m in enumerate(krav) if m > 1), key=lambda i: max(h["p"] for h in listor[i]))
+        krav[i] -= 1
+    minsta = [max(m, r) for m, r in zip(minsta, krav)]
     # Ryms inte alla skrällar: släpp kravet för loppet med lägst skrällchans, ett i taget
     while math.prod(minsta) > tak:
-        kandidater = [i for i, m in enumerate(minsta) if m > 1]
+        kandidater = [i for i, m in enumerate(minsta) if m > krav[i]]
         svagast = min(kandidater, key=lambda i: ((signaler[i] or {}).get("skrall_chans") or 0, -minsta[i]))
-        minsta[svagast] = 1
+        minsta[svagast] = krav[svagast]
 
     k = len(listor)
     basta = {"v": -1e18, "antal": None}

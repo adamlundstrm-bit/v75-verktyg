@@ -510,6 +510,14 @@ def cmd_backtest(a):
     if not spel:
         logg("Ingen historik att testa på. Kör 'python v75.py historik --veckor 52' först.")
         return 1
+    if a.nivatest:
+        from . import nivatest
+        data = nivatest.forbered(con, spel, _lopp_fran_db, logg)
+        if not data:
+            logg("Inga kompletta omgångar att testa på.")
+            return 1
+        print(nivatest.kor(data, [float(x) for x in a.insatser.split(",")], config.RADPRIS))
+        return 0
     utan_nya = {k: (0.0 if k in config.NYA_FAKTORER else v) for k, v in config.VIKTER.items()}
     bara_marknad = {k: 0.0 for k in config.VIKTER}
     varianter = {"marknad": bara_marknad, "utan dagsform": utan_nya, "hela modellen": config.VIKTER}
@@ -714,6 +722,8 @@ def main(argv=None):
                     help="Hämta hästarnas tidigare starter så att alla dagsformsfaktorer testas (långsamt, ~1 min/omgång)")
     bt.add_argument("--senaste", type=int, default=0, help="Testa bara de N senaste omgångarna")
     bt.add_argument("--spelformer", default="V75,V85")
+    bt.add_argument("--nivatest", action="store_true", help="Jämför sätt att välja spikar på varje risknivå")
+    bt.add_argument("--insatser", default="100,300,1200", help="Insatser i kr för --nivatest, t.ex. 100,300")
     bt.set_defaults(fn=cmd_backtest)
 
     ka = sub.add_parser("kalibrera", help="Testa varje faktor och ta fram vikter från facit (träning/test)")
