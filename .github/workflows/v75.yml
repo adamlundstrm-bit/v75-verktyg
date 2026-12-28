@@ -46,7 +46,7 @@ jobs:
           # bara tillåtna kommandon
           case "$CMD" in
             auto*|analys*|historik*|utvardera*) [[ "$CMD" == *--supabase* ]] || CMD="$CMD --supabase" ;;
-            backtest*|kalibrera*|demo*|radata*) ;;
+            backtest*|kalibrera*|demo*|radata*|nyheter*) ;;
             *) echo "Okänt kommando: $CMD"; exit 1 ;;
           esac
           echo "kommando=${CMD%% *}" >> "$GITHUB_OUTPUT"

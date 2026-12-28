@@ -19,6 +19,10 @@ os.environ["V75_CACHE"] = os.path.join(TMP, "cache")
 from v75verktyg import atg, config, historik, huvud, modell, rapport, system, testdata, tolkning  # noqa: E402
 
 
+# Testerna ska aldrig hämta riktiga nyheter
+mock.patch("v75verktyg.nyheter._hamta", side_effect=OSError("inget nätverk i testerna")).start()
+
+
 def _hist_db(veckor=30):
     con = historik.db(os.path.join(tempfile.mkdtemp(), "h.sqlite"))
     for v in range(1, veckor + 1):
@@ -708,3 +712,62 @@ class TestSistaAnalys(unittest.TestCase):
         self.assertIn("sista", txt)
         kor2, _ = schema.beslut(nu, stopp, stopp - dt.timedelta(minutes=45))
         self.assertFalse(kor2)
+
+
+class TestNyheter(unittest.TestCase):
+    NU = dt.datetime(2026, 12, 28, 18, 0, tzinfo=dt.timezone.utc)
+
+    def _rss(self, *poster):
+        return ("<rss><channel>" + "".join(
+            f"<item><title>{t}</title><link>{l}</link><pubDate>{d}</pubDate><description>{b}</description></item>"
+            for t, b, d, l in poster) + "</channel></rss>").encode()
+
+    def _koppla(self, namn, *poster, **person):
+        from v75verktyg import nyheter
+        h = {"nr": 12, "namn": namn, **person}
+        nyheter.koppla({"lopp": [{"hastar": [h]}]}, nyheter.tolka_flode(self._rss(*poster), "TGN", "NO"), self.NU)
+        return h["nyheter"]
+
+    def test_hittar_hast_i_rubrik_och_ingress(self):
+        d = "Mon, 28 Dec 2026 14:00:00 +0100"
+        n = self._koppla("Schufaks", ("Kan overraske", "&lt;p&gt;Treneren tror på Schufaks i kveld&lt;/p&gt;", d, "https://tgn.no/1"))
+        self.assertEqual([x["rubrik"] for x in n], ["Kan overraske"])
+        self.assertEqual(n[0]["om"], "häst")
+        self.assertEqual(len(self._koppla("Sölv Borken", ("SØLV BORKENS revansj", "", d, "https://tgn.no/2"))), 1)
+
+    def test_inga_falska_traffar(self):
+        d = "Mon, 28 Dec 2026 14:00:00 +0100"
+        self.assertEqual(self._koppla("Favorit", ("En favorit faller", "", d, "https://tgn.no/1")), [])
+        self.assertEqual(self._koppla("Quick Bet", ("Quick Better vinner", "", d, "https://tgn.no/1")), [])
+        self.assertEqual(self._koppla("X", ("Ole Hansen vant", "", d, "https://tgn.no/1"), tranare="Hansen"), [])
+
+    def test_bara_farska_och_aldrig_framtida(self):
+        n = self._koppla("Schufaks",
+                         ("Schufaks vant", "", "Mon, 28 Dec 2026 19:46:00 +0100", "https://tgn.no/facit"),
+                         ("Schufaks gammal", "", "Tue, 01 Dec 2026 10:00:00 +0100", "https://tgn.no/gammal"),
+                         ("Schufaks farlig lank", "", "Mon, 28 Dec 2026 10:00:00 +0100", "javascript:alert(1)"))
+        self.assertEqual(n, [])
+
+    def test_trasig_kalla_stoppar_inte(self):
+        from v75verktyg import nyheter
+
+        def hamtare(url):
+            if "tgn.no" in url:
+                raise OSError("nere")
+            return b"inte xml" if "sulkysport" in url else self._rss(
+                ("Nyt", "", "Mon, 28 Dec 2026 10:00:00 +0100", "https://travservice.dk/1"))
+        self.assertEqual(len(nyheter.hamta_nyheter(hamtare=hamtare)), 1)
+
+    def test_visas_i_rapporten_utan_att_andra_chansen(self):
+        from v75verktyg import nyheter
+        omg = tolkning.tolka_omgang(testdata.skapa_omgang(seed=41), "V75")
+        fore = [[h["p"] for h in modell.analysera_lopp(l)] for l in omg["lopp"]]
+        namn = omg["lopp"][0]["hastar"][0]["namn"]
+        poster = nyheter.tolka_flode(self._rss((f"{namn} i form", "", "Mon, 28 Dec 2026 10:00:00 +0100", "https://tgn.no/1")), "TGN", "NO")
+        nyheter.koppla(omg, poster, self.NU)
+        analys = [modell.analysera_lopp(l) for l in omg["lopp"]]
+        self.assertEqual(fore, [[h["p"] for h in a] for a in analys])
+        sida = rapport.html_rapport(omg, system.bygg_system(analys), analys, [[] for _ in analys], {})
+        data = json.loads(sida.split('<script type="application/json" id="data">')[1].split("</script>")[0])
+        hast = next(h for h in data["avd"][0]["hastar"] if h["namn"] == namn)
+        self.assertEqual(hast["nyheter"][0]["nar"], "28/12 10.00")
