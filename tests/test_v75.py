@@ -560,6 +560,73 @@ class TestSchema(unittest.TestCase):
             huvud.main(["auto"])
             self.assertIn("rätt", ut.getvalue())
 
+    def test_sista_synk_regler(self):
+        stopp, s = self.t("2026-12-23T20:10:00"), self.sc.sista_synk
+        self.assertEqual(s(self.t("2026-12-23T17:00:00"), stopp), ("nej", 0))        # > 3 h kvar
+        self.assertEqual(s(self.t("2026-12-23T19:00:00"), stopp), ("vänta", 55 * 60))
+        self.assertEqual(s(self.t("2026-12-23T19:55:00"), stopp), ("kör", 0))        # exakt 15 min före
+        self.assertEqual(s(self.t("2026-12-23T20:06:00"), stopp), ("nej", 0))        # hinner inte
+        self.assertEqual(s(stopp, None), ("nej", 0))
+
+    def _kor_sista(self, start, stopp, flytta=None, senast=None, annan=False):
+        """Kör `sista` med låtsasklocka. flytta = (från klockslag, nytt spelstopp). Returnerar analystiderna."""
+        klocka, analyser = {"nu": self.t(start)}, []
+
+        class Klocka(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return klocka["nu"].astimezone(tz)
+
+        def spel(sid, max_alder_sek=None):
+            flyttad = flytta and klocka["nu"] >= self.t(flytta[0])
+            return {"stopp": flytta[1] if flyttad else stopp}
+
+        def sov(sek):
+            klocka["nu"] += dt.timedelta(seconds=sek)
+
+        def analys(a):
+            analyser.append(klocka["nu"].strftime("%H:%M"))
+            return 0
+
+        with mock.patch.object(atg, "spel_id_for_dag", lambda d, f: [("V75", "V75_X")] if d == "2026-12-23" else []), \
+                mock.patch.object(atg, "spelomgang", spel), \
+                mock.patch.object(tolkning, "tolka_omgang",
+                                  lambda r, f: {"bana": "Test", "lopp": [{"starttid": r["stopp"], "hastar": []}]}), \
+                mock.patch.object(huvud.dt, "datetime", Klocka), mock.patch.object(huvud.time, "sleep", sov), \
+                mock.patch.object(huvud, "cmd_analys", analys), \
+                mock.patch.object(huvud, "_senaste_status", lambda sid: (self.t(senast), True)), \
+                mock.patch.object(huvud, "_nagon_annan_vantar", lambda: annan), \
+                mock.patch("sys.stderr", new=io.StringIO()):
+            self.assertEqual(huvud.main(["sista"]), 0)
+        return analyser
+
+    def test_sista_synken_15_min_fore(self):
+        kor, stopp = self._kor_sista, "2026-12-23T20:10:00"
+        self.assertEqual(kor("2026-12-23T18:22:00", stopp), ["19:55"])
+        self.assertEqual(kor("2026-12-23T16:00:00", stopp), [])                       # för tidigt att vänta
+        self.assertEqual(kor("2026-12-23T18:22:00", stopp, annan=True), [])           # en annan väntar
+        # spelstopp flyttas medan den väntar: senare respektive tidigare
+        self.assertEqual(kor("2026-12-23T18:22:00", stopp, ("2026-12-23T19:30:00", "2026-12-23T20:30:00")), ["20:15"])
+        self.assertEqual(kor("2026-12-23T18:22:00", stopp, ("2026-12-23T19:00:00", "2026-12-23T20:00:00")), ["19:45"])
+        # sen körning: tar synken om den saknas, annars inte
+        self.assertEqual(kor("2026-12-23T19:58:00", stopp, senast="2026-12-23T19:20:00"), ["19:58"])
+        self.assertEqual(kor("2026-12-23T19:59:00", stopp, senast="2026-12-23T19:57:00"), [])
+
+    def test_bara_en_korning_vantar(self):
+        def svar(req, timeout=None):
+            d = ({"jobs": [{"steps": [{"name": huvud.STEG_SISTA, "status": "in_progress"}]}]}
+                 if req.full_url.endswith("/jobs") else {"workflow_runs": [{"id": 5}]})
+            return io.BytesIO(json.dumps(d).encode())
+
+        miljo = {"GITHUB_REPOSITORY": "a/b", "GITHUB_TOKEN": "x", "GITHUB_RUN_ID": "7"}
+        with mock.patch.object(huvud.urllib.request, "urlopen", svar):
+            with mock.patch.dict("os.environ", miljo):
+                self.assertTrue(huvud._nagon_annan_vantar())
+            with mock.patch.dict("os.environ", {**miljo, "GITHUB_RUN_ID": "4"}):   # bara äldre körningar räknas
+                self.assertFalse(huvud._nagon_annan_vantar())
+        with open(".github/workflows/v75.yml", encoding="utf-8") as f:
+            self.assertIn(f"- name: {huvud.STEG_SISTA}\n", f.read())
+
 
 class TestResultat(unittest.TestCase):
     from v75verktyg import resultat as res
