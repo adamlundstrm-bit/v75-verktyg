@@ -22,9 +22,11 @@ python v75.py analys                   # veckans förslag
 
 | Nivå | Vad den gör |
 |---|---|
-| Säker | Maximal chans till 7 rätt, följer favoriterna |
-| Standard | Lite dragning mot underspelade hästar. Tar alltid med skrällhästen i lopp märkta SKRÄLLCHANS |
-| Hög risk | Jagar värde: hästar som folket missar ger högre utdelning när det sitter |
+| Säker | Maximal chans till 7 rätt, spikar favoriterna |
+| Standard | Blandar: högst en storfavorit som spik. Lite dragning mot underspelade hästar. Tar alltid med skrällhästen i lopp märkta SKRÄLLCHANS |
+| Hög risk | Går emot storfavoriterna: minst två hästar i deras lopp, spikarna läggs i mer öppna lopp. Jagar värde: hästar som folket missar ger högre utdelning när det sitter |
+
+Storfavorit = häst med minst 45 % av spelet. Vid mycket små insatser kan garderingarna inte alltid rymmas.
 
 Märkningar per lopp:
 - **SKRÄLLCHANS** – analysen och historiken från liknande lopp ser stor chans att en lågt spelad häst (under 10 % av spelet) vinner. Hästen med bäst värde märks SKRÄLL och tas med (på Standard och Hög risk).

@@ -282,17 +282,28 @@ class TestNivaerOchInsats(unittest.TestCase):
 
     def test_javascript_samma_som_python(self):
         import shutil
-        import subprocess
         node = shutil.which("node")
         if not node:
             self.skipTest("node saknas")
         omg, analys, sig = self._analys(7)
+        self._jamfor_js(node, omg, analys, sig)
+        # samma omgång med storfavoriter i fyra lopp, så att spikkraven slår till
+        for i, a in ((0, .70), (2, .62), (3, .50), (5, .45)):
+            hast = max(analys[i], key=lambda h: h["p"])
+            rest = sum(h["v_andel"] for h in analys[i] if h is not hast)
+            for h in analys[i]:
+                h["v_andel"] = a if h is hast else h["v_andel"] / rest * (1 - a)
+        self.assertEqual(sum(system.spikkrav(analys, "hog")), 11)
+        self._jamfor_js(node, omg, analys, sig)
+
+    def _jamfor_js(self, node, omg, analys, sig):
+        import subprocess
         meta = {"signaler": sig}
         s0 = system.bygg_system(analys, "standard", signaler=sig)
         sida = rapport.html_rapport(omg, s0, analys, [[] for _ in analys], meta)
         data = sida.split('<script type="application/json" id="data">')[1].split("</script>")[0]
         js = rapport.JS.split("function hojd()")[0]
-        fall = [(i, n) for i in (20, 100, 300, 1500, 5000) for n in ("saker", "standard", "hog")]
+        fall = [(i, n) for i in (3, 20, 100, 300, 1500, 5000) for n in ("saker", "standard", "hog")]
         kod = ("const document={getElementById:()=>({textContent:" + json.dumps(data) + "})};"
                "const localStorage={getItem:()=>null,setItem:()=>{}};" + js +
                f"console.log(JSON.stringify({json.dumps(fall)}.map(([i,n])=>bygg(i,n).valda.map(v=>[...v].sort((a,b)=>a-b)))));")
@@ -303,6 +314,41 @@ class TestNivaerOchInsats(unittest.TestCase):
         for (insats, niva), js_val in zip(fall, ut):
             py = system.bygg_system(avrundad, niva, budget=insats, signaler=sig)
             self.assertEqual([sorted(v) for v in py["valda"]], js_val, (insats, niva))
+
+
+class TestSpikkrav(unittest.TestCase):
+    """Fyra lopp med storfavorit, tre öppna."""
+    def _analys(self):
+        def avd(fav_p, fav_a, n=8):
+            r, ra = (1 - fav_p) / (n - 1), (1 - fav_a) / (n - 1)
+            return [{"nr": i + 1, "namn": f"H{i + 1}", "p": fav_p if i == 0 else r + (4 - i) * 0.004,
+                     "v_andel": fav_a if i == 0 else ra, "motivering": {"plus": [], "minus": []}} for i in range(n)]
+        return [avd(.60, .70), avd(.55, .66), avd(.50, .60), avd(.45, .45), avd(.25, .30), avd(.22, .28), avd(.30, .44)]
+
+    def test_krav_per_niva(self):
+        a = self._analys()
+        self.assertEqual(system.spikkrav(a, "saker"), [1] * 7)
+        self.assertEqual(system.spikkrav(a, "standard"), [1, 2, 2, 2, 1, 1, 1])
+        self.assertEqual(system.spikkrav(a, "hog"), [2, 2, 2, 2, 1, 1, 1])
+
+    def test_systemet_foljer_kraven(self):
+        a = self._analys()
+        for insats in (20, 100, 300, 1200):
+            std = system.bygg_system(a, "standard", budget=insats)["antal_per_avd"]
+            hog = system.bygg_system(a, "hog", budget=insats)["antal_per_avd"]
+            self.assertTrue(all(n >= 2 for n in std[1:4]), (insats, std))
+            self.assertTrue(all(n >= 2 for n in hog[:4]), (insats, hog))
+        saker = system.bygg_system(a, "saker", budget=100)["antal_per_avd"]
+        self.assertGreaterEqual(sum(n == 1 for n in saker[:4]), 2)
+
+    def test_liten_insats_slapper_krav(self):
+        for insats in (0.6, 1.2, 5):
+            s = system.bygg_system(self._analys(), "hog", budget=insats)
+            self.assertLessEqual(s["kostnad"], insats)
+
+    def test_utan_spelprocent(self):
+        a = [[{**h, "v_andel": None} for h in avd] for avd in self._analys()]
+        self.assertEqual(system.spikkrav(a, "hog"), [1] * 7)
 
 
 class TestDagsform(unittest.TestCase):
