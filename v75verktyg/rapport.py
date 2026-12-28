@@ -10,7 +10,7 @@ import json
 
 from . import config
 from .resultat import HISTORIK_INSATSER
-from .system import NIVAER, SAKERT_FAVORIT, systemrad
+from .system import NIVAER, SAKERT_FAVORIT, STORFAVORIT, systemrad
 
 INSATSER = [10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000]
 MAX_INSATS = 10000
@@ -98,7 +98,7 @@ def _data(omg, analys, sammanfattningar, meta):
         "nivaer": {k: list(v) for k, v in NIVAER.items()},
         "rekommenderad": meta.get("rek_niva", "standard"), "rekText": meta.get("rekommendation", ""),
         "vader": meta.get("vader_text", ""), "historik": meta.get("historik_text", ""),
-        "sakertFavorit": SAKERT_FAVORIT,
+        "sakertFavorit": SAKERT_FAVORIT, "storfavorit": STORFAVORIT,
         "skapad": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "spelstopp": meta.get("spelstopp", ""),
         "spelstoppIso": meta.get("spelstopp_iso", ""),
@@ -473,6 +473,22 @@ function rangordna(hastar, lut) {
   return [...hastar].sort((x, y) => nyckel(y) - nyckel(x));
 }
 
+// Samma regel som spikkrav() i system.py
+function spikkrav(niva) {
+  const krav = D.avd.map(() => 1);
+  if (niva === "saker") return krav;
+  const stora = []; let behall = -1, bastP = -1;
+  D.avd.forEach((avd, i) => {
+    let fav = null;
+    for (const h of avd.hastar) if (!fav || (h.a || 0) > (fav.a || 0)) fav = h;
+    if (!fav || (fav.a || 0) < D.storfavorit) return;
+    stora.push(i);
+    if (fav.p > bastP) { bastP = fav.p; behall = i; }
+  });
+  for (const i of stora) if (niva !== "standard" || i !== behall) krav[i] = 2;
+  return krav;
+}
+
 function bygg(insats, niva) {
   const [lut0, beta0] = D.nivaer[niva];
   const tak = Math.max(1, Math.floor(insats / D.radpris + 1e-9));
@@ -501,15 +517,25 @@ function bygg(insats, niva) {
     }
     minsta.push(Math.min(mn, lst.length));
   }
+  const krav = spikkrav(niva).map((m, i) => Math.min(m, listor[i].length));
+  while (krav.reduce((a, b) => a * b, 1) > tak) {   // ryms inte kraven: släpp där favoriten är starkast
+    let bort = -1, bastP = -1;
+    krav.forEach((m, i) => {
+      const p = Math.max(...listor[i].map(h => h.p));
+      if (m > 1 && p > bastP) { bastP = p; bort = i; }
+    });
+    krav[bort]--;
+  }
+  minsta = minsta.map((m, i) => Math.max(m, krav[i]));
   // Ryms inte alla skrällar: släpp kravet för loppet med lägst skrällchans, ett i taget
   while (minsta.reduce((a, b) => a * b, 1) > tak) {
     let svagast = -1;
     minsta.forEach((m, i) => {
-      if (m <= 1) return;
+      if (m <= krav[i]) return;
       const c = D.avd[i].signal.skrall_chans || 0, cs = svagast < 0 ? Infinity : (D.avd[svagast].signal.skrall_chans || 0);
       if (svagast < 0 || c < cs || (c === cs && m > minsta[svagast])) svagast = i;
     });
-    minsta[svagast] = 1;
+    minsta[svagast] = krav[svagast];
   }
   const k = listor.length;
   const maxRest = new Array(k + 1).fill(0);

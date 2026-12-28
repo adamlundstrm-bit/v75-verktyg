@@ -3,6 +3,7 @@
 Målfunktion per avdelning:  log(täckning) + beta * log(täckning / folkets täckning)
 - täckning = modellens chans att vinnaren finns bland valda hästar
 - andra termen belönar hästar som folket underspelar (= högre utdelning när det sitter)
+Spikarna skiljer nivåerna åt, se spikkrav().
 Lopp märkta SKRÄLLCHANS drar extra mot underspelade hästar; SPELA SÄKERT följer favoriterna.
 Samma algoritm finns i JavaScript i rapporten (rapport.py) så att mobilsidan kan räkna om.
 """
@@ -22,6 +23,7 @@ STRATEGIER = list(NIVAER) + list(ALIAS)
 SKRALL_GRANS = 0.35      # modellens chans att en häst med <10 % av spelet vinner
 SAKERT_GRANS = 0.18
 SAKERT_FAVORIT = 0.40
+STORFAVORIT = 0.45       # folkets andel som gör en häst till storfavorit
 
 
 def max_rader(budget=None):
@@ -77,9 +79,28 @@ def _rangordna(hastar, lutning):
     return sorted(hastar, key=nyckel, reverse=True)
 
 
+def spikkrav(analys, niva):
+    """Lägsta antal hästar per avdelning, så att nivåerna spikar olika lopp:
+    säker = fritt (spikar favoriterna), standard = högst en storfavorit som spik,
+    hög risk = minst två hästar i alla storfavoriters lopp."""
+    krav = [1] * len(analys)
+    if niva == "saker":
+        return krav
+    stora = {}
+    for i, hastar in enumerate(analys):
+        fav = max(hastar, key=lambda h: h.get("v_andel") or 0.0, default=None)
+        if fav and (fav.get("v_andel") or 0.0) >= STORFAVORIT:
+            stora[i] = fav["p"]
+    behall = max(stora, key=stora.get, default=None) if niva == "standard" else None
+    for i in stora:
+        if i != behall:
+            krav[i] = 2
+    return krav
+
+
 def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signaler=None, krav=None):
     """analys: lista (per avdelning) av hästlistor från modell.analysera_lopp.
-    krav: lägsta antal hästar per avdelning (används bara av nivatest)."""
+    krav: lägsta antal hästar per avdelning. None = nivåns egen spikregel (spikkrav)."""
     niva = _niva(strategi)
     lut0, beta0, namn = NIVAER[niva]
     tak = max_rader_ or max_rader(budget)
@@ -116,10 +137,11 @@ def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signa
             if pos is not None:
                 mn = max(2, pos + 1)
         minsta.append(min(mn, len(lst)))
-    krav = [min(m, len(lst)) for m, lst in zip(krav or [1] * len(listor), listor)]
+    krav = [min(m, len(lst)) for m, lst in zip(krav or spikkrav(analys, niva), listor)]
     while math.prod(krav) > tak:    # ryms inte kraven: släpp där favoriten är starkast
         i = max((i for i, m in enumerate(krav) if m > 1), key=lambda i: max(h["p"] for h in listor[i]))
         krav[i] -= 1
+    skrall_krav = minsta
     minsta = [max(m, r) for m, r in zip(minsta, krav)]
     # Ryms inte alla skrällar: släpp kravet för loppet med lägst skrällchans, ett i taget
     while math.prod(minsta) > tak:
@@ -180,7 +202,7 @@ def bygg_system(analys, strategi="standard", max_rader_=None, budget=None, signa
         "p_alla_ratt": p_alla,
         "p_minst": {r: sum(fordelning[r:]) for r in range(max(0, k - 2), k + 1)},
         "vardekvot": (p_alla / p_folk) if p_folk else None,
-        "skrall_garderade": [i for i, m in enumerate(minsta) if m > 1],
+        "skrall_garderade": [i for i, m in enumerate(minsta) if 1 < skrall_krav[i] <= m],
     }
 
 

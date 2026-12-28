@@ -1,6 +1,7 @@
 """Jämför sätt att välja spikar per risknivå mot facit (backtest --nivatest). Ändrar inget i förslagen.
 
 Storfavorit = lopp där folkets mest spelade häst har minst STORFAVORIT av spelet.
+"fritt" = utan spikkrav (så räknade alla nivåer före 2026-12-28).
 Varje variant är en nivå i system.py plus ett lägsta antal hästar i vissa lopp.
 """
 import math
@@ -8,7 +9,7 @@ import random
 
 from . import atg, historik, modell, resultat, system as sysmod, tolkning
 
-STORFAVORIT = 0.45
+STORFAVORIT = sysmod.STORFAVORIT
 OPPET = 0.45            # favoritens chans måste vara lägre än så för att loppet ska räknas som öppet
 
 
@@ -45,19 +46,12 @@ def _krav_varde_oppet(analys):
     return ut
 
 
-def _krav_mixat(analys):
-    """Högst en storfavorit som spik (den med störst chans), övriga storfavoriter garderas."""
-    stora = [i for i, a in enumerate(analys) if _folkfavorit(a)["v_andel"] >= STORFAVORIT]
-    behall = max(stora, key=lambda i: _folkfavorit(analys[i])["p"], default=None)
-    return [2 if i in stora and i != behall else 1 for i in range(len(analys))]
-
-
 VARIANTER = [
     # namn, nivå, krav
-    ("saker idag", "saker", _krav_ingen),
-    ("standard idag", "standard", _krav_ingen),
-    ("standard mixat", "standard", _krav_mixat),
-    ("hog idag", "hog", _krav_ingen),
+    ("saker fritt", "saker", _krav_ingen),
+    ("standard fritt", "standard", _krav_ingen),
+    ("standard mixat", "standard", lambda analys: sysmod.spikkrav(analys, "standard")),
+    ("hog fritt", "hog", _krav_ingen),
     ("hog storfav 2+", "hog", _krav_storfavorit(2)),
     ("hog storfav 3+", "hog", _krav_storfavorit(3)),
     ("hog overspelad", "hog", _krav_overspelad),
@@ -147,7 +141,7 @@ def kor(data, insatser, radpris_nu):
         res = {namn: [_ett(o, niva, krav, rader) for o in data] for namn, niva, krav in VARIANTER}
         delar.append(f"\nInsats {insats:.0f} kr (max {rader} rader), {len(data)} omgångar\n"
                      f"{'variant':<16}{'snitt':>6}{'alla':>5}{'-1':>4}{'-2':>4}{'vantat':>8}{'varde':>7}{'utd/tr':>8}"
-                     f"{'spik/omg':>9}{'holl':>6}{'vantat':>7}{'favorit':>8}{'storfav':>8}{'ater':>6}{'utan max':>9}  skillnad i ratt mot idag")
+                     f"{'spik/omg':>9}{'holl':>6}{'vantat':>7}{'favorit':>8}{'storfav':>8}{'ater':>6}{'utan max':>9}  skillnad i ratt mot fritt")
         for namn, niva, _ in VARIANTER:
             r = res[namn]
             n = len(r)
@@ -156,9 +150,9 @@ def kor(data, insatser, radpris_nu):
             med = [o for o in r if o["vinst"] is not None]
             kost = sum(o["kostnad"] for o in med) or 1
             vinster = [o["vinst"] for o in med] or [0]
-            bas = res[f"{niva} idag"]
+            bas = res[f"{niva} fritt"]
             diff = [a["ratt"] - b["ratt"] for a, b in zip(r, bas)]
-            jmf = "" if namn.endswith("idag") else "{:+.2f} ({:+.2f} till {:+.2f})".format(sum(diff) / n, *_intervall(diff))
+            jmf = "" if namn.endswith("fritt") else "{:+.2f} ({:+.2f} till {:+.2f})".format(sum(diff) / n, *_intervall(diff))
             p = sum(o["p_alla"] for o in r)
             delar.append(
                 f"{namn:<16}{sum(o['ratt'] for o in r) / n:>6.2f}{sum(o['ratt'] == o['k'] for o in r):>5}"
