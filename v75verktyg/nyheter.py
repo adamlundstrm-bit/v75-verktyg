@@ -73,10 +73,13 @@ def tolka_flode(xml_data, kalla, land):
 
 def _hamta(url):
     req = urllib.request.Request(url, headers={"User-Agent": "V75-analys (privat RSS-lasare)", "Accept": "*/*"})
-    for forsok in (1, 2):   # Sulkysport svarar ibland 415 på ett helt vanligt anrop
+    for forsok in (1, 2):   # Sulkysport svarar ibland 415 eller med en webbsida
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT_SEK) as svar:
-                return svar.read(MAX_BYTE)
+                data = svar.read(MAX_BYTE)
+            if b"<rss" not in data[:2000]:
+                raise OSError("svarade med något annat än ett RSS-flöde")
+            return data
         except OSError:
             if forsok == 2:
                 raise
@@ -122,13 +125,19 @@ def _monster(namn):
     return re.compile(rf"(?<!\w){karna}(?:'?s)?(?!\w)", flaggor)
 
 
+def bedom_mening(mening):
+    if NEKANDE.search(mening):
+        return 0
+    return bool(POSITIVA.search(mening)) - bool(NEGATIVA.search(mening))
+
+
 def bedom(text, monster):
     """+1, -1 eller 0 för hur texten talar om hästen. Bara meningar som nämner hästen räknas.
     Är meningen motsägelsefull eller nekande ("ikke i form") blir den neutral hellre än gissad."""
     summa = 0
     for mening in re.split(r"(?<=[.!?])\s+", text):
-        if monster.search(mening) and not NEKANDE.search(mening):
-            summa += bool(POSITIVA.search(mening)) - bool(NEGATIVA.search(mening))
+        if monster.search(mening):
+            summa += bedom_mening(mening)
     return max(-1, min(1, summa))
 
 
@@ -137,13 +146,16 @@ def koppla(omg, poster, nu):
     Tar bara med det som var publicerat före nu, så en nyhet aldrig kan vara facit.
     Returnerar (antal hästar med nyhet, antal hästar vars chans påverkas)."""
     farska = [(p, p["text"].translate(_LIKA)) for p in poster if nu - MAX_ALDER <= p["tid"] <= nu]
+    namn = [m for m in (_monster(h["namn"]) for l in omg["lopp"] for h in l["hastar"]) if m]
+    antal_hastar = [sum(1 for m in namn if m.search(text)) for _, text in farska]
     med_nyhet = paverkade = 0
     for lopp in omg["lopp"]:
         for h in lopp["hastar"]:
             m = _monster(h["namn"])
+            # Handlar artikeln bara om den här hästen gäller även rubriken, fast namnet inte står där
             h["nyheter"] = [{"rubrik": p["rubrik"], "lank": p["lank"], "kalla": p["kalla"], "land": p["land"],
-                             "tid": p["tid"].isoformat(), "signal": bedom(text, m)}
-                            for p, text in farska if m and m.search(text)]
+                             "tid": p["tid"].isoformat(), "signal": bedom(text, m) or (bedom_mening(p["rubrik"].translate(_LIKA)) if antal == 1 else 0)}
+                            for (p, text), antal in zip(farska, antal_hastar) if m and m.search(text)]
             h["nyhet_signal"] = max(-1, min(1, sum(n["signal"] for n in h["nyheter"])))
             med_nyhet += bool(h["nyheter"])
             paverkade += bool(h["nyhet_signal"])

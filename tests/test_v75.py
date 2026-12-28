@@ -760,6 +760,14 @@ class TestNyheter(unittest.TestCase):
                 ("Nyt", "", "Mon, 28 Dec 2026 10:00:00 +0100", "https://travservice.dk/1"))
         self.assertEqual(len(nyheter.hamta_nyheter(hamtare=hamtare)), 1)
 
+    def test_rubriken_galler_bara_nar_artikeln_handlar_om_en_hast(self):
+        from v75verktyg import nyheter
+        for text, vantat in (("Schufaks starter tirsdag.", [1, 0]), ("Schufaks og Monrad starter tirsdag.", [0, 0])):
+            hastar = [{"nr": 1, "namn": "Schufaks"}, {"nr": 2, "namn": "Monrad"}]
+            nyheter.koppla({"lopp": [{"hastar": hastar}]}, nyheter.tolka_flode(self._rss(
+                ("Spøkelset er i toppform", text, "Mon, 28 Dec 2026 14:00:00 +0100", "https://tgn.no/1")), "TGN", "NO"), self.NU)
+            self.assertEqual([h["nyhet_signal"] for h in hastar], vantat)
+
     def test_flyttar_chansen_lagom(self):
         lopp = tolkning.tolka_omgang(testdata.skapa_omgang(seed=41), "V75")["lopp"][0]
         fore = {h["nr"]: h["p"] for h in modell.analysera_lopp(lopp)}
