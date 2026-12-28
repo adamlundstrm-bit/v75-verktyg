@@ -19,6 +19,10 @@ os.environ["V75_CACHE"] = os.path.join(TMP, "cache")
 from v75verktyg import atg, config, historik, huvud, modell, rapport, system, testdata, tolkning  # noqa: E402
 
 
+# Testerna ska aldrig hämta riktiga nyheter
+mock.patch("v75verktyg.nyheter._hamta", side_effect=OSError("inget nätverk i testerna")).start()
+
+
 def _hist_db(veckor=30):
     con = historik.db(os.path.join(tempfile.mkdtemp(), "h.sqlite"))
     for v in range(1, veckor + 1):
@@ -708,3 +712,72 @@ class TestSistaAnalys(unittest.TestCase):
         self.assertIn("sista", txt)
         kor2, _ = schema.beslut(nu, stopp, stopp - dt.timedelta(minutes=45))
         self.assertFalse(kor2)
+
+
+class TestNyheter(unittest.TestCase):
+    NU = dt.datetime(2026, 12, 28, 18, 0, tzinfo=dt.timezone.utc)
+
+    def _rss(self, *poster):
+        return ("<rss><channel>" + "".join(
+            f"<item><title>{t}</title><link>{l}</link><pubDate>{d}</pubDate><description>{b}</description></item>"
+            for t, b, d, l in poster) + "</channel></rss>").encode()
+
+    def _koppla(self, namn, *poster):
+        from v75verktyg import nyheter
+        h = {"nr": 12, "namn": namn}
+        nyheter.koppla({"lopp": [{"hastar": [h]}]}, nyheter.tolka_flode(self._rss(*poster), "TGN", "NO"), self.NU)
+        return h
+
+    def _signal(self, namn, text):
+        return self._koppla(namn, ("Rubrik", text, "Mon, 28 Dec 2026 14:00:00 +0100", "https://tgn.no/1"))["nyhet_signal"]
+
+    def test_bedomning(self):
+        self.assertEqual(self._signal("Schufaks", "Treneren tror på Schufaks i kveld."), 1)
+        self.assertEqual(self._signal("Sölv Borken", "SØLV BORKEN er i toppform"), 1)
+        self.assertEqual(self._signal("Schufaks", "Schufaks er skadet."), -1)
+        self.assertEqual(self._signal("Schufaks", "Schufaks starter i kveld."), 0)
+        self.assertEqual(self._signal("Schufaks", "Schufaks er ikke i form."), 0)
+        self.assertEqual(self._signal("Schufaks", "Schufaks starter. Monrad er i toppform."), 0)
+
+    def test_inga_falska_traffar(self):
+        d = "Mon, 28 Dec 2026 14:00:00 +0100"
+        self.assertEqual(self._koppla("Favorit", ("En favorit faller", "", d, "https://tgn.no/1"))["nyheter"], [])
+        self.assertEqual(self._koppla("Quick Bet", ("Quick Better vinner", "", d, "https://tgn.no/1"))["nyheter"], [])
+
+    def test_bara_farska_och_aldrig_framtida(self):
+        h = self._koppla("Schufaks",
+                         ("Schufaks vant", "", "Mon, 28 Dec 2026 19:46:00 +0100", "https://tgn.no/facit"),
+                         ("Schufaks gammal", "", "Tue, 01 Dec 2026 10:00:00 +0100", "https://tgn.no/gammal"))
+        self.assertEqual(h["nyheter"], [])
+
+    def test_trasig_kalla_stoppar_inte(self):
+        from v75verktyg import nyheter
+
+        def hamtare(url):
+            if "tgn.no" in url:
+                raise OSError("nere")
+            return b"inte xml" if "sulkysport" in url else self._rss(
+                ("Nyt", "", "Mon, 28 Dec 2026 10:00:00 +0100", "https://travservice.dk/1"))
+        self.assertEqual(len(nyheter.hamta_nyheter(hamtare=hamtare)), 1)
+
+    def test_rubriken_galler_bara_nar_artikeln_handlar_om_en_hast(self):
+        from v75verktyg import nyheter
+        for text, vantat in (("Schufaks starter tirsdag.", [1, 0]), ("Schufaks og Monrad starter tirsdag.", [0, 0])):
+            hastar = [{"nr": 1, "namn": "Schufaks"}, {"nr": 2, "namn": "Monrad"}]
+            nyheter.koppla({"lopp": [{"hastar": hastar}]}, nyheter.tolka_flode(self._rss(
+                ("Spøkelset er i toppform", text, "Mon, 28 Dec 2026 14:00:00 +0100", "https://tgn.no/1")), "TGN", "NO"), self.NU)
+            self.assertEqual([h["nyhet_signal"] for h in hastar], vantat)
+
+    def test_flyttar_chansen_lagom(self):
+        lopp = tolkning.tolka_omgang(testdata.skapa_omgang(seed=41), "V75")["lopp"][0]
+        fore = {h["nr"]: h["p"] for h in modell.analysera_lopp(lopp)}
+        nr = min(fore, key=fore.get)
+        hast = next(h for h in lopp["hastar"] if h["nr"] == nr)
+        for signal in (1, -1):
+            hast["nyhet_signal"] = signal
+            analys = modell.analysera_lopp(lopp)
+            efter = {h["nr"]: h["p"] for h in analys}
+            self.assertAlmostEqual(sum(efter.values()), 1.0)
+            self.assertAlmostEqual(efter[nr] / fore[nr], math.exp(config.NYHET_STYRKA * signal), delta=0.05)
+            mot = next(h for h in analys if h["nr"] == nr)["motivering"]
+            self.assertIn("nyheter", mot["plus" if signal > 0 else "minus"][0])

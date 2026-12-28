@@ -131,6 +131,8 @@ Oddsrörelser kräver tabellen `odds_snapshot`: kör tilläggsraderna längst ne
 
 **Resultat hittills (dec 2026, 40 omgångar/315 lopp):** ingen av formfaktorerna slog slutoddsen. Modellen följer därför marknaden (`MODELL_STYRKA = 0.0` i `config.py`), och faktorerna visas som motivering. Verktygets fördel ligger i att jämföra vinnaroddsen med V75-folkets spelprocent och bygga systemet därefter. Kör `kalibrera` igen när mer data samlats, särskilt när några veckors oddsbilder finns för oddsrörelserna.
 
+**Nyheter:** varje analys läser RSS-flödena från Sulkysport (SE), Trav og Galopp-Nytt och Trav365 (NO) och Travservice (DK) från de senaste 10 dagarna. Meningar som nämner en häst bedöms med ordlistor (t.ex. "toppform", "skadet"). En positiv eller negativ nyhet flyttar hästens chans ungefär 20 % upp eller ner (`NYHET_STYRKA` i `config.py`, 0 = av). Styrkan är en gissning tills den kan mätas. Artiklar bakom betalvägg läses inte. `python v75.py nyheter` visar bedömningarna utan att spara något.
+
 **Låt facit bestämma vikterna:** `python v75.py kalibrera --med-hastdata --senaste 40` testar varje faktor för sig och tar fram nya vikter på halva omgångarna, och kontrollerar dem sedan på den andra halvan, som modellen inte sett. Visar testet en säker förbättring sparar du med `--spara`. Då skapas `v75verktyg/vikter.json`, som du laddar upp till GitHub så att lördagskörningarna använder vikterna.
 
 Vikterna finns i `v75verktyg/config.py`. Kör `backtest` efter en ändring för att se om det blev bättre.

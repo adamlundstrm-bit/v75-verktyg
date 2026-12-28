@@ -153,10 +153,19 @@ def analysera_lopp(lopp, vader=None, hist=None, kontext=None, datum=None, vikter
     zrader = [{k: z[k][i] for k in z} for i in range(n)]
     pslut, poang = slutlig_sannolikhet(qk, zrader, vikter, styrka, tung)
 
+    # 4. Nyheter: flyttar chansen lite, oberoende av MODELL_STYRKA
+    signal = [h.get("nyhet_signal") or 0 for h in aktiva]
+    if any(signal):
+        pslut = [p * math.exp(config.NYHET_STYRKA * s) for p, s in zip(pslut, signal)]
+        tot = sum(pslut)
+        pslut = [p / tot for p in pslut]
+
     ut = []
     for i, h in enumerate(aktiva):
         mot = _motivering(h, i, z, ra, lopp, hist, spar_varde(h))
         mot = {"plus": (mot["plus"] + dform[i]["plus"])[:7], "minus": (mot["minus"] + dform[i]["minus"])[:4]}
+        if signal[i]:
+            mot["plus" if signal[i] > 0 else "minus"].insert(0, f"{'Positiva' if signal[i] > 0 else 'Negativa'} nyheter")
         andel = h["v_andel"]
         ut.append({
             **h,

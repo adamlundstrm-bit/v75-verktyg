@@ -8,7 +8,7 @@ import sys
 import time
 import urllib.request
 
-from . import atg, config, historik, modell, rapport, schema, supa, system as sysmod, tolkning, vader as vadermod
+from . import atg, config, historik, modell, nyheter, rapport, schema, supa, system as sysmod, tolkning, vader as vadermod
 
 
 def logg(*a):
@@ -138,7 +138,7 @@ def _spara_forslag(omg, sys_, analys, summor, stats, html_txt):
     os.makedirs(os.path.join(config.DATA_MAPP, "forslag"), exist_ok=True)
     os.makedirs(config.UT_MAPP, exist_ok=True)
     kort_analys = [[{k: h.get(k) for k in ("nr", "namn", "kusk", "spar", "odds", "v_andel", "p", "p_marknad",
-                                          "varde", "motivering")} for h in avd] for avd in analys]
+                                          "varde", "motivering", "nyheter", "nyhet_signal")} for h in avd] for avd in analys]
     post = {
         "spel_id": omg["id"], "spelform": omg["spelform"], "datum": omg["datum"], "bana": omg["bana"],
         "strategi": sys_["strategi"], "rader": sys_["rader"], "kostnad": sys_["kostnad"],
@@ -174,6 +174,11 @@ def cmd_analys(a):
                            (nu - dt.timedelta(minutes=90)).isoformat(timespec="seconds"))
     if kontext["snapshot"]:
         logg(f"Jämför odds mot bilden från {next(iter(kontext['snapshot'].values()))['tid'][:16]} (UTC).")
+    try:
+        antal, paverkade = nyheter.koppla(omg, nyheter.hamta_nyheter(logg), nu)
+        logg(f"Nyheter hittade om {antal} hästar, {paverkade} får ändrad chans.")
+    except Exception as e:   # nyheter är extra information och får aldrig stoppa analysen
+        logg(f"Varning: nyheterna kunde inte läsas: {e}")
     analys, summor, stats = analysera_omgang(omg, con, not a.snabb, not a.utan_vader, kontext=kontext)
     _spara_snapshot(con, omg, nu.isoformat(timespec="seconds"), a.supabase)
     signaler = [s["signal"] for s in stats]
@@ -694,6 +699,26 @@ def cmd_radata(a):
     return 0
 
 
+def cmd_nyheter(a):
+    """Visar vilka nyheter som hittas om hästarna i en omgång. Sparar ingenting.
+    För en omgång som redan gått visas bara det som var publicerat före spelstopp."""
+    spel_id = a.spel_id or atg.nasta_omgang(config.SPELFORM, dt.date.fromisoformat(a.datum) if a.datum else None)
+    omg = tolkning.tolka_omgang(atg.spelomgang(spel_id, max_alder_sek=120), config.SPELFORM)
+    nu, stopp = dt.datetime.now(dt.timezone.utc), schema.spelstopp(omg)
+    nu = min(nu, stopp) if stopp else nu
+    antal, paverkade = nyheter.koppla(omg, nyheter.hamta_nyheter(logg), nu)
+    print(f"{spel_id} ({omg['bana']}), nyheter om {antal} hästar, {paverkade} får ändrad chans:")
+    for l in omg["lopp"]:
+        for h in l["hastar"]:
+            for n in h["nyheter"]:
+                print(f"  Avd {l['avd']} nr {h['nr']} {h['namn']} [{n['signal']:+d}] "
+                      f"{schema.tolka_tid(n['tid']).astimezone(schema.SVERIGE):%d/%m %H:%M} {n['kalla']}: {n['rubrik']}")
+        v = tolkning.vinnare(l)
+        if v:
+            print(f"  Avd {l['avd']} vinnare: {v}")
+    return 0
+
+
 def cmd_synk(a):
     con = historik.db()
     if a.riktning == "upp":
@@ -821,6 +846,11 @@ def main(argv=None):
     rd.add_argument("--nyckel", default="", help="t.ex. pools eller races.0.starts.0")
     rd.add_argument("--max-tecken", type=int, default=4000)
     rd.set_defaults(fn=cmd_radata)
+
+    ny = sub.add_parser("nyheter", help="Visa nyheter om hästarna i en omgång (sparar ingenting)")
+    ny.add_argument("--spel-id", help="annars nästa omgång")
+    ny.add_argument("--datum", help="Leta omgång från detta datum (ÅÅÅÅ-MM-DD)")
+    ny.set_defaults(fn=cmd_nyheter)
 
     sy = sub.add_parser("synk", help="Synka historik med Supabase")
     sy.add_argument("riktning", choices=["upp", "ner"])
