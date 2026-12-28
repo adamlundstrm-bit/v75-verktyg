@@ -15,10 +15,14 @@ on:
         required: true
         default: "analys"
 
+permissions:
+  contents: read
+  actions: read   # för att se om en annan körning redan väntar in sista synken
+
 jobs:
   kor:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240   # rymmer väntan på sista synken (högst 3 h)
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -29,6 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Kör
+        id: kor
         env:
           SCHEMA_TID: ${{ github.event.schedule }}
           MANUELLT: ${{ github.event.inputs.kommando }}
@@ -44,9 +49,17 @@ jobs:
             backtest*|kalibrera*|demo*|radata*) ;;
             *) echo "Okänt kommando: $CMD"; exit 1 ;;
           esac
+          echo "kommando=${CMD%% *}" >> "$GITHUB_OUTPUT"
           echo "Kör: python v75.py $CMD"
           read -ra ARGS <<< "$CMD"
           python v75.py "${ARGS[@]}"
+      # Är det högst 3 h till spelstopp väntar steget och synkar 15 min före. Annars klart direkt.
+      # Namnet används i huvud.py (STEG_SISTA) för att bara en körning ska vänta.
+      - name: Sista synken
+        if: ${{ !cancelled() && steps.kor.outputs.kommando == 'auto' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python v75.py sista --supabase
       - name: Spara rapporten som fil
         if: always()
         uses: actions/upload-artifact@v4

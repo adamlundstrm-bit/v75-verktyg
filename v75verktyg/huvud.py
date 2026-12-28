@@ -5,6 +5,8 @@ import json
 import math
 import os
 import sys
+import time
+import urllib.request
 
 from . import atg, config, historik, modell, rapport, schema, supa, system as sysmod, tolkning, vader as vadermod
 
@@ -415,6 +417,24 @@ def _senaste_status(spel_id):
     return schema.tolka_tid(post.get("skapad")), _har_marknad(post.get("analys"))
 
 
+def _kommande_omgangar(nu, dagar=7):
+    """[(spelstopp, spel_id, bana, öppet)] för V75 som inte startat än, närmast först."""
+    kommande = []
+    for i in range(0, dagar + 1):
+        d = (nu.date() + dt.timedelta(days=i)).isoformat()
+        for _form, sid in atg.spel_id_for_dag(d, [config.SPELFORM]):
+            try:
+                omg = tolkning.tolka_omgang(atg.spelomgang(sid, max_alder_sek=600), config.SPELFORM)
+            except atg.HamtningsFel as e:
+                logg(f"{sid}: {e}")
+                continue
+            stopp = schema.spelstopp(omg)
+            if stopp and stopp > nu:
+                oppet = any((h.get("odds") or h.get("v_andel")) for l in omg["lopp"] for h in l["hastar"] if not h["struken"])
+                kommande.append((stopp, sid, omg["bana"], oppet))
+    return sorted(kommande)
+
+
 def cmd_auto(a):
     """Körs två gånger i timmen av GitHub. Rättar avgjorda omgångar och analyserar
     nästa V75 när det är dags – oavsett veckodag (även jul- och extraomgångar)."""
@@ -430,23 +450,10 @@ def cmd_auto(a):
             logg(f"{sid}: {e}")
 
     # 2. hitta nästa V75 (idag + 7 dagar framåt)
-    kommande = []
-    for i in range(0, 8):
-        d = (nu.date() + dt.timedelta(days=i)).isoformat()
-        for _form, sid in atg.spel_id_for_dag(d, [config.SPELFORM]):
-            try:
-                omg = tolkning.tolka_omgang(atg.spelomgang(sid, max_alder_sek=600), config.SPELFORM)
-            except atg.HamtningsFel as e:
-                logg(f"{sid}: {e}")
-                continue
-            stopp = schema.spelstopp(omg)
-            if stopp and stopp > nu:
-                oppet = any((h.get("odds") or h.get("v_andel")) for l in omg["lopp"] for h in l["hastar"] if not h["struken"])
-                kommande.append((stopp, sid, omg["bana"], oppet))
+    kommande = _kommande_omgangar(nu)
     if not kommande:
         logg("Ingen V75 de närmaste dagarna.")
         return 0
-    kommande.sort()
     stopp, sid, bana, oppet_nu = kommande[0]
     logg(f"Nästa V75: {sid} ({bana}), spelstopp {stopp.astimezone(schema.SVERIGE):%a %d %b %H:%M}.")
     if len(kommande) > 1:
@@ -459,6 +466,73 @@ def cmd_auto(a):
     logg(("Analyserar: " if kor else "Väntar: ") + orsak)
     if not kor:
         return 0
+    return cmd_analys(argparse.Namespace(spel_id=sid, datum=None, strategi=None, budget=config.BUDGET,
+                                         andelar=1, snabb=False, utan_vader=False, supabase=a.supabase))
+
+
+STEG_SISTA = "Sista synken"   # stegets namn i .github/workflows/v75.yml
+
+
+def _nagon_annan_vantar():
+    """True om en tidigare startad GitHub-körning redan väntar in sista synken.
+    Vid minsta osäkerhet False: två synkar är ofarligt, ingen alls är sämre."""
+    repo, token, eget = (os.environ.get(k) for k in ("GITHUB_REPOSITORY", "GITHUB_TOKEN", "GITHUB_RUN_ID"))
+    if not (repo and token and eget):
+        return False
+
+    def hamta(sokvag):
+        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/{sokvag}", headers={
+            "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=20) as svar:
+            return json.loads(svar.read().decode())
+
+    try:
+        for k in hamta("runs?status=in_progress&per_page=50")["workflow_runs"]:
+            if k["id"] >= int(eget):
+                continue
+            for jobb in hamta(f"runs/{k['id']}/jobs")["jobs"]:
+                if any(s["name"] == STEG_SISTA and s["status"] == "in_progress" for s in jobb.get("steps") or []):
+                    return True
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        logg(f"Varning: kunde inte se andra körningar: {e}")
+    return False
+
+
+def cmd_sista(a):
+    """Väntar in 15 min före spelstopp och gör då sista synken. Läser om spelstopp
+    var femte minut, eftersom ATG kan flytta det under dagen."""
+    nu = dt.datetime.now(schema.SVERIGE)
+    kommande = _kommande_omgangar(nu, dagar=1)
+    if not kommande:
+        logg("Sista synken: ingen V75 på gång.")
+        return 0
+    stopp, sid, bana, _oppet = kommande[0]
+    lage, sek = schema.sista_synk(nu, stopp)
+    if lage == "nej":
+        logg("Sista synken: inte dags än, eller för sent.")
+        return 0
+    if _nagon_annan_vantar():
+        logg("Sista synken: en annan körning väntar redan.")
+        return 0
+    if lage == "kör":   # kom hit sent: hoppa över om synken redan är gjord
+        senast, _ = _senaste_status(sid)
+        if senast and senast >= stopp - schema.SISTA_SYNK:
+            logg("Sista synken är redan gjord.")
+            return 0
+    while lage == "vänta":
+        logg(f"Sista synken för {bana} startar {(stopp - schema.SISTA_SYNK).astimezone(schema.SVERIGE):%H:%M} "
+             f"(spelstopp {stopp.astimezone(schema.SVERIGE):%H:%M}).")
+        time.sleep(min(sek, 300))
+        try:
+            omg = tolkning.tolka_omgang(atg.spelomgang(sid, max_alder_sek=60), config.SPELFORM)
+            stopp = schema.spelstopp(omg) or stopp
+        except atg.HamtningsFel as e:
+            logg(f"{sid}: {e}")   # behåll senast kända spelstopp
+        lage, sek = schema.sista_synk(dt.datetime.now(schema.SVERIGE), stopp)
+    if lage == "nej":
+        logg("Sista synken: spelstopp har flyttats, avslutar.")
+        return 0
+    logg("Gör sista synken.")
     return cmd_analys(argparse.Namespace(spel_id=sid, datum=None, strategi=None, budget=config.BUDGET,
                                          andelar=1, snabb=False, utan_vader=False, supabase=a.supabase))
 
@@ -727,6 +801,10 @@ def main(argv=None):
     au = sub.add_parser("auto", help="Smart schema: rättar avgjorda omgångar och analyserar nästa V75 när det är dags")
     au.add_argument("--supabase", action="store_true")
     au.set_defaults(fn=cmd_auto)
+
+    si = sub.add_parser("sista", help="Vänta in 15 min före spelstopp och gör sista synken (körs efter auto)")
+    si.add_argument("--supabase", action="store_true")
+    si.set_defaults(fn=cmd_sista)
 
     rd = sub.add_parser("radata", help="Felsökning: visa ATG:s rådata för en omgång")
     rd.add_argument("--spel-id", required=True)

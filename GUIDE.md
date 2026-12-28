@@ -84,13 +84,15 @@ Schemat (i `.github/workflows/v75.yml`) är **smart**: kommandot `auto` körs tv
 |---|---|
 | 7 dygn – 8 h före spelstopp | Förhandsanalys, högst var 6:e timme – och direkt när spelet öppnar |
 | Sista 8 timmarna | Ny analys ungefär varje timme (färska odds + oddsbilder) |
-| Sista 15 minuterna | Inget – för sent att lämna in |
+| 15 min före spelstopp | **Sista synken**, klar ungefär 12 min före |
 | Efter loppen | Alla avgjorda omgångar rättas automatiskt |
 | Varje natt 03:37 | Historiken fylls på |
 
-Lämna in efter den senaste körningen före spelstopp. Tiden står överst i rapporten ("skapat …").
+Lämna in efter sista synken. Tiden står överst i rapporten ("skapat …").
 
 GitHub kan fördröja schemalagda körningar, ibland upp till en timme eller mer. Därför körs `auto` ofta. En försenad körning missar ingenting, den tas igen vid nästa.
+
+Sista synken hänger inte på schemat: en `auto`-körning som startar inom 3 timmar före spelstopp ligger kvar och väntar till 15 min före. Den ser alltså ut att köra länge i Actions, och det är normalt. Flyttar ATG spelstopp följer den med.
 
 > **Om ATG nekar GitHub (fel 403):** ATG kan blockera anrop från utländska servrar. Kör då samma kommandon från din egen dator i stället, med Schemaläggaren i Windows eller `cron` på Mac/Linux. Allt annat fungerar likadant, eftersom resultatet ändå hamnar i Supabase.
 
