@@ -1,8 +1,10 @@
-"""Travnyheter från svenska, norska och danska medier, kopplade till hästarna i omgången.
+"""Travnyheter från svenska, norska och danska medier, inräknade i hästarnas chanser.
 
-Läser bara tidningarnas öppna RSS-flöden: rubrik, ingress, tid och länk. Artiklar bakom
-betalvägg öppnas aldrig. Nyheterna visas i rapporten och sparas med förslaget, men ändrar
-inte hästarnas chanser: det finns ännu inget facit som visar hur mycket en nyhet är värd.
+Läser bara tidningarnas öppna RSS-flöden (rubrik, ingress, bildtext). Artiklar bakom betalvägg
+öppnas aldrig. Meningar som nämner en häst bedöms som positiva, negativa eller neutrala med
+ordlistorna nedan, och modell.py flyttar chansen med högst config.NYHET_STYRKA.
+Styrkan är en försiktig gissning, inte framräknad ur facit. Nyheterna sparas med förslaget
+så att effekten kan mätas när fler omgångar är rättade.
 """
 import datetime as dt
 import html
@@ -22,11 +24,17 @@ KALLOR = [
     ("Travservice", "DK", ["https://travservice.dk/feed/", "https://travservice.dk/feed/?paged=2"]),
 ]
 MAX_ALDER = dt.timedelta(days=10)
-MAX_ALDER_OMGANG = dt.timedelta(days=3)
-MAX_PER_HAST = 3
-MAX_OMGANG = 4
 MAX_BYTE = 5_000_000
 TIMEOUT_SEK = 10
+# Ordstammar på svenska, norska och danska (efter _LIKA: ø -> ö, æ -> ä)
+POSITIVA = re.compile(r"\b(?:(?:stor|topp?|kanon|kjempe|super|vinnar|vinner)form|i form\b|bra form|god form|fin form|fint slag|"
+                      r"(?:stor|god|bra|fin) (?:vinst|vinner|seiers)?(?:chans|sjans|chance)|vinstchans|vinnersjans|"
+                      r"seierssjans|vinderchance|optimist|tror på|tippar|tipser|spelvärd|spillverd|skrällbud|outsider|"
+                      r"vass\b|imponer|övertyg|overbevis|storartad|bankeren|ukens banker|veckans spik)", re.I)
+NEGATIVA = re.compile(r"\b(?:skada[dt]?\b|skadet|skade\b|struken|stryks|ströket|afmeldt|utgår\b|halt\b|halter|"
+                      r"sjuk|syk\b|syg\b|feber|hosta|formsvag|ur form|ute av form|besvik|skuff|tveksam|usikker|osäker|"
+                      r"avstår|dropper\b|pessimist|problem)", re.I)
+NEKANDE = re.compile(r"\b(?:inte|ikke|ej|ingen|aldrig|aldri|utan|uten|uden)\b", re.I)
 PAUS_SEK = 2.0      # norska tidningarnas robots.txt ber om 2 s mellan anropen
 
 _LIKA = str.maketrans({"ø": "ö", "Ø": "Ö", "æ": "ä", "Æ": "Ä", "’": "'", "´": "'", "`": "'"})
@@ -114,37 +122,29 @@ def _monster(namn):
     return re.compile(rf"(?<!\w){karna}(?:'?s)?(?!\w)", flaggor)
 
 
-def _visning(p, om):
-    return {"om": om, "rubrik": p["rubrik"], "lank": p["lank"], "kalla": p["kalla"], "land": p["land"],
-            "tid": p["tid"].isoformat()}
-
-
-def _bana(txt):
-    return txt.translate(_LIKA).lower().replace("aa", "å")
+def bedom(text, monster):
+    """+1, -1 eller 0 för hur texten talar om hästen. Bara meningar som nämner hästen räknas.
+    Är meningen motsägelsefull eller nekande ("ikke i form") blir den neutral hellre än gissad."""
+    summa = 0
+    for mening in re.split(r"(?<=[.!?])\s+", text):
+        if monster.search(mening) and not NEKANDE.search(mening):
+            summa += bool(POSITIVA.search(mening)) - bool(NEGATIVA.search(mening))
+    return max(-1, min(1, summa))
 
 
 def koppla(omg, poster, nu):
-    """Lägger h['nyheter'] på varje häst (om hästen först, sedan om tränaren) och omg['nyheter'] med
-    artiklar om själva omgången. Tränaren måste stå i rubriken och kuskar är inte med: de nämns i var och
-    varannan artikel om andra hästar.
-    Tar bara med det som var publicerat före nu, så en nyhet aldrig kan vara facit. Returnerar antal hästar med nyhet."""
+    """Lägger h['nyheter'] och h['nyhet_signal'] (-1, 0 eller 1) på varje häst.
+    Tar bara med det som var publicerat före nu, så en nyhet aldrig kan vara facit.
+    Returnerar (antal hästar med nyhet, antal hästar vars chans påverkas)."""
     farska = [(p, p["text"].translate(_LIKA)) for p in poster if nu - MAX_ALDER <= p["tid"] <= nu]
-    banor = {_bana(l["bana"]) for l in omg["lopp"] if l.get("bana")}
-    omg["nyheter"] = [_visning(p, "omgången") for p, _ in farska
-                      if nu - p["tid"] <= MAX_ALDER_OMGANG and omg["spelform"].lower() in p["text"].lower()
-                      and any(re.search(rf"(?<!\w){re.escape(b)}(?!\w)", _bana(p["text"])) for b in banor)][:MAX_OMGANG]
-    traffade = 0
+    med_nyhet = paverkade = 0
     for lopp in omg["lopp"]:
         for h in lopp["hastar"]:
-            valda, lankar = [], set()
-            for om, namn in (("häst", h["namn"]), ("tränare", h.get("tranare"))):
-                if om != "häst" and len((namn or "").split()) < 2:
-                    continue    # bara efternamn är för osäkert
-                m = _monster(namn)
-                for p, text in farska if m else []:
-                    if p["lank"] not in lankar and m.search(text if om == "häst" else p["rubrik"].translate(_LIKA)):
-                        lankar.add(p["lank"])
-                        valda.append(_visning(p, om))
-            h["nyheter"] = valda[:MAX_PER_HAST]
-            traffade += any(n["om"] == "häst" for n in valda)
-    return traffade
+            m = _monster(h["namn"])
+            h["nyheter"] = [{"rubrik": p["rubrik"], "lank": p["lank"], "kalla": p["kalla"], "land": p["land"],
+                             "tid": p["tid"].isoformat(), "signal": bedom(text, m)}
+                            for p, text in farska if m and m.search(text)]
+            h["nyhet_signal"] = max(-1, min(1, sum(n["signal"] for n in h["nyheter"])))
+            med_nyhet += bool(h["nyheter"])
+            paverkade += bool(h["nyhet_signal"])
+    return med_nyhet, paverkade

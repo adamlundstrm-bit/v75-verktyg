@@ -47,6 +47,9 @@ NYA_FAKTORER = ["vila", "trend", "tranarform", "kuskform", "kuskbyte", "bana_dis
 # 0.0 = följ marknaden. Kalibrering på 40 omgångar (315 lopp, dec 2026) visade att ingen faktor
 # slog slutoddsen; formfaktorerna visas därför bara som motivering. Kör `kalibrera` igen med mer data.
 MODELL_STYRKA = 0.0
+# Hur mycket en positiv/negativ nyhet flyttar chansen (nyheter.py): 0.20 = ca 20 % upp eller ner,
+# t.ex. 10 % -> ca 12 %. Försiktig gissning tills effekten kan mätas. 0.0 = av.
+NYHET_STYRKA = 0.20
 HISTORIK_STYRKA = 0.60  # hur mycket liknande historiska lopp får kalibrera marknaden
 
 
